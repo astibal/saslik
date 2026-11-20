@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import fcntl
 import json
@@ -65,7 +67,7 @@ def mark_entry(path: Path, kind: str, *, now: float | None = None) -> None:
 def cache_lock(root: Path, *, blocking: bool = False) -> Iterator[bool]:
     root.mkdir(parents=True, exist_ok=True)
     if root.is_symlink():
-        raise ValueError("Build cache root must not be a symlink")
+        raise ValueError(tr('Build cache root must not be a symlink'))
     stream = (root / ".lock").open("a+")
     flags = fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB)
     try:
@@ -161,7 +163,7 @@ def _human_size(value: int) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Saslik build cache maintenance")
+    parser = argparse.ArgumentParser(description=tr('Saslik build cache maintenance'))
     parser.add_argument("action", choices=("prune", "clean", "touch"))
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--dry-run", action="store_true")
@@ -176,11 +178,10 @@ def main(argv: list[str] | None = None) -> int:
               if arguments.action == "prune" else
               clean_build_cache(arguments.cache, dry_run=arguments.dry_run))
     if report.busy:
-        print("Saslik build cache: build právě cache používá; úklid přeskočen.")
+        print(tr('Saslik build cache: a build is using the cache; cleanup skipped.'))
         return 0
     mode = " (dry-run)" if arguments.dry_run else ""
-    print(f"Saslik build cache{mode}: {report.removed_entries} položek, "
-          f"{_human_size(report.reclaimed_bytes)}.")
+    print(tr('Saslik build cache{p1}: {p3} entries, {p5}.', p1=f'{mode}', p3=f'{report.removed_entries}', p5=f'{_human_size(report.reclaimed_bytes)}'))
     return 0
 
 

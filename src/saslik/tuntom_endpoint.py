@@ -5,6 +5,8 @@ pairing authorization and obtain a server-allocated TunnelLease.
 """
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import ipaddress
 import json
 import os
@@ -47,23 +49,23 @@ class SystemdTunnelEndpoint:
                 if destination == "default":
                     continue
                 if subnet.overlaps(ipaddress.IPv4Network(destination, strict=False)):
-                    raise ValueError("Tunnel subnet overlaps an existing route")
+                    raise ValueError(tr('Tunnel subnet overlaps an existing route'))
 
     def start(self, lease: TunnelLease, key: bytes) -> None:
-        print("[tuntom] Endpoint: checking entitlement and executable", file=sys.stderr, flush=True)
+        print(tr('[tuntom] Endpoint: checking entitlement and executable'), file=sys.stderr, flush=True)
         licensing.require_tuntom()
         if os.geteuid() != 0:
-            raise PermissionError("Tunnel endpoints require the privileged supervisor")
+            raise PermissionError(tr('Tunnel endpoints require the privileged supervisor'))
         if not (self.netns_root / self.manager.runtime.namespace).exists():
-            raise RuntimeError("Workspace network namespace is not running")
+            raise RuntimeError(tr('Workspace network namespace is not running'))
         if not 1 <= lease.slot <= 255 or len(key) != 16:
-            raise ValueError("Invalid endpoint")
+            raise ValueError(tr('Invalid endpoint'))
         if lease.slot in self.endpoints:
-            raise ValueError("Endpoint already reserved")
+            raise ValueError(tr('Endpoint already reserved'))
         if not self.binary.is_file() or not os.access(self.binary, os.X_OK):
-            raise ValueError("Tuntom executable is unavailable; update the Tuntom workspace component")
+            raise ValueError(tr('Tuntom executable is unavailable; update the Tuntom workspace component'))
         self.manager.prepare_tuntom()
-        print("[tuntom] Endpoint: checking subnet conflicts", file=sys.stderr, flush=True)
+        print(tr('[tuntom] Endpoint: checking subnet conflicts'), file=sys.stderr, flush=True)
         self._check_routes(lease)
         directory = Path(tempfile.mkdtemp(prefix="saslik-tuntom-", dir=self.runtime))
         self.endpoints[lease.slot] = directory
@@ -80,7 +82,7 @@ class SystemdTunnelEndpoint:
             environment_files=(secret,),
         )
         try:
-            print(f"[tuntom] Endpoint {lease.slot}: starting systemd unit", file=sys.stderr, flush=True)
+            print(tr('[tuntom] Endpoint {p1}: starting systemd unit', p1=f'{lease.slot}'), file=sys.stderr, flush=True)
             # Keep the UDP socket on the host; only the TUN lives in the lab.
             # The secret is not placed in argv or systemd-run's --setenv flags.
             self.manager._start_component(component)
@@ -92,12 +94,12 @@ class SystemdTunnelEndpoint:
                     break
                 except subprocess.CalledProcessError:
                     if time.monotonic() >= deadline:
-                        raise RuntimeError("tuntom did not create its TUN interface") from None
+                        raise RuntimeError(tr('tuntom did not create its TUN interface')) from None
                     time.sleep(0.05)
             self.run(["ip", "-n", self.manager.runtime.namespace, "address", "add", endpoint["server_address"],
                       "dev", endpoint["server_interface"]])
             self._membership(lease, "add")
-            print(f"[tuntom] Endpoint {lease.slot}: ready", file=sys.stderr, flush=True)
+            print(tr('[tuntom] Endpoint {p1}: ready', p1=f'{lease.slot}'), file=sys.stderr, flush=True)
         except BaseException:
             self.stop(lease)
             raise
@@ -142,7 +144,7 @@ class SystemdTunnelEndpoint:
         """Recreate an endpoint killed outside the lease supervisor."""
         directory = self.endpoints.get(lease.slot)
         if directory is None:
-            raise RuntimeError("Tunnel endpoint reservation is missing")
+            raise RuntimeError(tr('Tunnel endpoint reservation is missing'))
         try:
             line = (directory / "secret.env").read_text(encoding="ascii").strip()
             name, value = line.split("=", 1)
@@ -150,6 +152,6 @@ class SystemdTunnelEndpoint:
         except (OSError, ValueError):
             key = b""
         if len(key) != 16:
-            raise RuntimeError("Tunnel endpoint secret is unavailable")
+            raise RuntimeError(tr('Tunnel endpoint secret is unavailable'))
         self.stop(lease)
         self.start(lease, key)

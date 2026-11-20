@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import heapq
 import os
 import shutil
@@ -19,20 +21,20 @@ LOCKED_PATHS = {
 LOCKED_TREES = ("state/certs",)
 SECRET_PATHS = {"state/state.env", "state/smithproxy-gui.env"}
 KNOWN_PLACES = (
-    ("captures", "Captures", "Zachycený provoz Smithproxy", "state/smithproxy-data"),
-    ("capera", "Capera library", "Importované a zpracované PCAP soubory", "state/pcap-viewer"),
-    ("logs", "Stav a logy", "Logy komponent a provozní stav workspace", "state"),
-    ("certificates", "Certifikáty", "CA a certifikáty workspace", "state/certs"),
-    ("sources", "Zdrojové stromy", "Checkouty jednotlivých komponent", "src"),
-    ("builds", "Buildy", "Přeložené binárky a mezivýsledky", "build"),
-    ("runtime", "Runtime", "Virtuální prostředí a pomocné runtime soubory", "runtime"),
+    ("captures", "Captures", tr('Captured Smithproxy traffic'), "state/smithproxy-data"),
+    ("capera", "Capera library", tr('Imported and processed PCAP files'), "state/pcap-viewer"),
+    ("logs", "Stav a logy", tr('Component logs and workspace runtime state'), "state"),
+    ("certificates", tr('Certificates'), tr('Workspace CA and certificates'), "state/certs"),
+    ("sources", tr('Source trees'), tr('Individual component checkouts'), "src"),
+    ("builds", "Buildy", tr('Compiled binaries and intermediate artifacts'), "build"),
+    ("runtime", "Runtime", tr('Virtual environments and auxiliary runtime files'), "runtime"),
 )
 
 
 def relative_path(value: str) -> Path:
     candidate = PurePosixPath(value or ".")
     if candidate.is_absolute() or ".." in candidate.parts:
-        raise ValueError("Cesta musí zůstat uvnitř workspace.")
+        raise ValueError(tr('Path must remain inside the workspace.'))
     parts = tuple(part for part in candidate.parts if part not in {"", "."})
     return Path(*parts) if parts else Path()
 
@@ -40,17 +42,17 @@ def relative_path(value: str) -> Path:
 def target_path(lab: Path, value: str, *, allow_missing: bool = False) -> tuple[Path, Path]:
     relative = relative_path(value)
     if lab.is_symlink():
-        raise ValueError("Kořen workspace nesmí být symbolický odkaz.")
+        raise ValueError(tr('Workspace root must not be a symbolic link.'))
     target = lab / relative
     current = lab
     for part in relative.parts:
         current = current / part
         if current.is_symlink():
-            raise ValueError("Symbolické odkazy nejsou ve Files přístupné.")
+            raise ValueError(tr('Symbolic links are not accessible in Files.'))
         if not current.exists():
             break
     if not allow_missing and not target.exists():
-        raise FileNotFoundError(f"Soubor neexistuje: {relative}")
+        raise FileNotFoundError(tr('File does not exist: {p1}', p1=f'{relative}'))
     return target, relative
 
 
@@ -71,7 +73,7 @@ def is_secret(value: Path) -> bool:
 def list_directory(lab: Path, value: str = "") -> dict[str, object]:
     target, relative = target_path(lab, value)
     if not target.is_dir():
-        raise ValueError("Cesta není adresář.")
+        raise ValueError(tr('Path is not a directory.'))
     entries = []
     for path in sorted(target.iterdir(), key=lambda item: (not item.is_dir(), item.name.lower())):
         child = relative / path.name
@@ -103,7 +105,7 @@ def largest_files(lab: Path, *, limit: int = 30,
                   scan_limit: int = 250_000) -> dict[str, object]:
     """Find large regular files without following links outside the workspace."""
     if lab.is_symlink() or not lab.is_dir():
-        raise ValueError("Kořen workspace musí být běžný adresář.")
+        raise ValueError(tr('Workspace root must be a regular directory.'))
     count = 0
     skipped = 0
     heap: list[tuple[int, str]] = []
@@ -147,7 +149,7 @@ def largest_files(lab: Path, *, limit: int = 30,
 def file_revision(lab: Path, value: str) -> str:
     target, _ = target_path(lab, value)
     if not target.is_file():
-        raise ValueError("Cesta není běžný soubor.")
+        raise ValueError(tr('Path is not a regular file.'))
     stat = target.stat()
     return f"{stat.st_mtime_ns}:{stat.st_size}"
 
@@ -155,11 +157,11 @@ def file_revision(lab: Path, value: str) -> str:
 def read_file(lab: Path, value: str, limit: int = 2 * 1024 * 1024) -> bytes:
     target, relative = target_path(lab, value)
     if is_secret(relative):
-        raise PermissionError("Secret soubor nelze číst přes Files API.")
+        raise PermissionError(tr('Cannot read a secret file through the Files API.'))
     if not target.is_file():
-        raise ValueError("Cesta není běžný soubor.")
+        raise ValueError(tr('Path is not a regular file.'))
     if target.stat().st_size > limit:
-        raise ValueError("Soubor je pro editor příliš velký; použij Stažení.")
+        raise ValueError(tr('File is too large for the editor; use Download.'))
     return target.read_bytes()
 
 
@@ -183,9 +185,9 @@ def make_directory(lab: Path, value: str) -> None:
 def delete_path(lab: Path, value: str, *, override_locked: bool = False) -> None:
     target, relative = target_path(lab, value)
     if not relative.parts:
-        raise ValueError("Kořen workspace nelze smazat.")
+        raise ValueError(tr('Cannot delete the workspace root.'))
     if is_locked(relative) and not override_locked:
-        raise PermissionError("Soubor je chráněný; zapni override zámku.")
+        raise PermissionError(tr('File is protected; enable the lock override.'))
     if target.is_dir():
         shutil.rmtree(target)
     else:

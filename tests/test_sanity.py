@@ -28,7 +28,7 @@ class SanityTests(unittest.TestCase):
                              for call in output.call_args_list)
         self.assertIn("PRE-START SANITY CHECK", rendered)
         self.assertIn("0.0.0.0:55000", rendered)
-        self.assertIn("následuje řízený cleanup", rendered)
+        self.assertIn("proceeding with managed cleanup", rendered)
 
 
 if __name__ == "__main__":

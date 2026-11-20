@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import ipaddress
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,10 +38,10 @@ class WorkspaceRuntime:
 
     def __post_init__(self) -> None:
         if not WORKSPACE_ID_MIN <= self.workspace_id <= WORKSPACE_ID_MAX:
-            raise ValueError("Workspace runtime ID musí být v rozsahu 001–999.")
+            raise ValueError(tr('Workspace runtime ID must be in the range 001–999.'))
         required = WORKSPACE_ID_MAX * ADDRESSES_PER_WORKSPACE
         if self.address_pool.num_addresses < required:
-            raise ValueError("Workspace address pool je příliš malý.")
+            raise ValueError(tr('Workspace address pool is too small.'))
 
     @classmethod
     def for_instance(cls, name: str, *, address_pool: ipaddress.IPv4Network = ADDRESS_POOL) -> "WorkspaceRuntime":
@@ -151,7 +153,7 @@ class WorkspaceRuntime:
         try:
             offset = PUBLIC_PORT_OFFSETS[service]
         except KeyError as exc:
-            raise ValueError(f"Unknown public workspace service: {service}") from exc
+            raise ValueError(tr('Unknown public workspace service: {p1}', p1=f'{service}')) from exc
         return PUBLIC_PORT_BASE + (self.workspace_id - 1) * PUBLIC_PORT_STRIDE + offset
 
     @property

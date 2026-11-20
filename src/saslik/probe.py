@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import json
 import os
@@ -25,17 +27,17 @@ def _skip_name(packet: bytes, offset: int) -> int:
         if length == 0:
             return offset
         offset += length
-    raise ValueError("neúplné DNS jméno")
+    raise ValueError(tr('incomplete DNS name'))
 
 
 def parse_a_response(packet: bytes, query_id: int) -> list[str]:
     if len(packet) < 12:
-        raise ValueError("krátká DNS odpověď")
+        raise ValueError(tr('short DNS response'))
     response_id, flags, questions, answers = struct.unpack("!HHHH", packet[:8])
     if response_id != query_id or flags & 0x8000 == 0:
-        raise ValueError("DNS odpověď neodpovídá dotazu")
+        raise ValueError(tr('DNS response does not match the query'))
     if flags & 0x000F:
-        raise ValueError(f"DNS vrátilo RCODE {flags & 0x000F}")
+        raise ValueError(tr('DNS returned RCODE {p1}', p1=f'{flags & 15}'))
     offset = 12
     for _ in range(questions):
         offset = _skip_name(packet, offset) + 4
@@ -43,7 +45,7 @@ def parse_a_response(packet: bytes, query_id: int) -> list[str]:
     for _ in range(answers):
         offset = _skip_name(packet, offset)
         if offset + 10 > len(packet):
-            raise ValueError("neúplný DNS answer")
+            raise ValueError(tr('incomplete DNS answer'))
         record_type, record_class, _ttl, length = struct.unpack("!HHIH", packet[offset:offset + 10])
         offset += 10
         data = packet[offset:offset + length]
@@ -51,7 +53,7 @@ def parse_a_response(packet: bytes, query_id: int) -> list[str]:
         if record_type == 1 and record_class == 1 and len(data) == 4:
             result.append(socket.inet_ntoa(data))
     if not result:
-        raise ValueError("DNS odpověď neobsahuje IPv4 adresu")
+        raise ValueError(tr('DNS response contains no IPv4 address'))
     return result
 
 
@@ -65,7 +67,7 @@ def dns_probe(name: str, resolver: str) -> tuple[dict[str, object], list[str]]:
             stream.sendto(packet, (resolver, 53))
             response, peer = stream.recvfrom(4096)
         if peer[0] != resolver:
-            raise ValueError("DNS odpovědělo z jiné adresy")
+            raise ValueError(tr('DNS responded from a different address'))
         addresses = parse_a_response(response, query_id)
         return ({"state": "ok", "detail": f"{name} → {addresses[0]}",
                  "latency_ms": round((time.perf_counter() - started) * 1000)}, addresses)
@@ -132,7 +134,7 @@ def tls_issuer(name: str, address: str, ca_certificate: Path) -> dict[str, objec
         )
         match = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", result.stdout, re.S)
         if not match:
-            raise RuntimeError("server neposlal certifikát")
+            raise RuntimeError(tr('server did not send a certificate'))
         leaf = subprocess.run(
             ["openssl", "x509", "-noout", "-issuer", "-nameopt", "RFC2253"],
             input=match.group(0), check=True, text=True, stdout=subprocess.PIPE,
@@ -160,9 +162,9 @@ def run_once(name: str, resolver: str, ca_certificate: Path,
         socks = proxy_probe(f"https://{name}/", f"socks5h://{gateway}:1080",
                             "SOCKS5", insecure=True)
         issuer = tls_issuer(name, address, ca_certificate) if tls["state"] == "ok" else {
-            "state": "down", "detail": "TLS spojení neprošlo", "intercepted": False}
+            "state": "down", "detail": tr('TLS connection failed'), "intercepted": False}
     else:
-        dependency = {"state": "down", "detail": "čeká na funkční DNS"}
+        dependency = {"state": "down", "detail": tr('waiting for working DNS')}
         http = dependency.copy()
         tls = dependency.copy()
         http_connect = dependency.copy()

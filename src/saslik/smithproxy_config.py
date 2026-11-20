@@ -1,6 +1,8 @@
 """Resolve the active Smithproxy configuration without guessing its format."""
 from __future__ import annotations
 
+from .i18n import message as tr
+
 from pathlib import Path
 
 
@@ -11,13 +13,12 @@ def active_config(state: Path, *, required: bool = False) -> Path | None:
     found = [state / name for name in CONFIG_NAMES if (state / name).is_file()]
     if len(found) > 1:
         raise RuntimeError(
-            "Workspace obsahuje současně smithproxy.cftar i smithproxy.cfg; "
-            "aktivní konfigurace není jednoznačná."
+            tr('Workspace contains both smithproxy.cftar and smithproxy.cfg; the active configuration is ambiguous.')
         )
     if found:
         return found[0]
     if required:
-        raise RuntimeError("Workspace neobsahuje smithproxy.cftar ani smithproxy.cfg.")
+        raise RuntimeError(tr('Workspace contains neither smithproxy.cftar nor smithproxy.cfg.'))
     return None
 
 

@@ -90,5 +90,5 @@ class TakeawayIdentityTests(unittest.TestCase):
     def test_seal_refuses_live_data_root(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.assertRaisesRegex(RuntimeError, "živý"):
+            with self.assertRaisesRegex(RuntimeError, "live"):
                 seal(root, str(root))

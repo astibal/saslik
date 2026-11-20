@@ -103,7 +103,7 @@ new file mode 100644
 """
         with tempfile.TemporaryDirectory() as directory:
             lab, _ = self.make_checkout(Path(directory))
-            with self.assertRaisesRegex(ValueError, "Neúplný hunk.*1/1"):
+            with self.assertRaisesRegex(ValueError, "Incomplete hunk.*1/1"):
                 apply_text_patch(lab, "smithproxy", patch)
 
     def test_rejects_unknown_project(self):
@@ -119,7 +119,7 @@ new file mode 100644
             (lab / "src").mkdir(parents=True)
             (outside / ".git").mkdir(parents=True)
             (lab / "src/smithproxy").symlink_to(outside, target_is_directory=True)
-            with self.assertRaisesRegex(RuntimeError, "mimo workspace"):
+            with self.assertRaisesRegex(RuntimeError, "outside the workspace"):
                 project_root(lab, "smithproxy")
 
 

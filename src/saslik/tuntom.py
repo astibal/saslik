@@ -9,6 +9,8 @@ no auto-extension, external AUTH helpers or relocated workers are required.
 """
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import hashlib
 import hmac
 import ipaddress
@@ -30,7 +32,7 @@ def tunnel_key(psk: bytes, context: str) -> bytes:
     only over authenticated control transport. Never transmit the derived key.
     """
     if len(psk) != 32 or len(context) != 64 or any(c not in "0123456789abcdef" for c in context):
-        raise ValueError("Invalid tuntom key context")
+        raise ValueError(tr('Invalid tuntom key context'))
     prk = hmac.digest(bytes.fromhex(context), psk, hashlib.sha256)
     return hmac.digest(prk, DOMAIN + b"\x01", hashlib.sha256)[:16]
 
@@ -72,16 +74,16 @@ class TunnelLeases:
                  public_port_base: int | None = None):
         network = ipaddress.IPv4Network(pool)
         if not network.subnet_of(ipaddress.IPv4Network("10.0.0.0/8")) or network.prefixlen > 22:
-            raise ValueError("Tunnel pool must contain 256 /30s inside 10/8")
+            raise ValueError(tr('Tunnel pool must contain 256 /30s inside 10/8'))
         if not 10 <= ttl <= 3600:
-            raise ValueError("Invalid tunnel lease timeout")
+            raise ValueError(tr('Invalid tunnel lease timeout'))
         if public_port_base is None:
             try:
                 public_port_base = int(os.environ.get("SASLIK_TUNTOM_PUBLIC_PORT_BASE", "40000"))
             except ValueError as exc:
-                raise ValueError("Invalid public Tuntom port base") from exc
+                raise ValueError(tr('Invalid public Tuntom port base')) from exc
         if not 1024 <= public_port_base <= 65280:
-            raise ValueError("Invalid public Tuntom port base")
+            raise ValueError(tr('Invalid public Tuntom port base'))
         self.pool, self.ttl, self.clock, self.stop = str(network), ttl, clock, stop
         self.public_port_base = public_port_base
         self.leases: dict[str, TunnelLease] = {}
@@ -91,7 +93,7 @@ class TunnelLeases:
 
     def acquire(self, peer: str) -> TunnelLease:
         if not peer or len(peer) > 128:
-            raise ValueError("Invalid peer identity")
+            raise ValueError(tr('Invalid peer identity'))
         with self.lock:
             self.expire()
             if peer in self.leases:
@@ -102,7 +104,7 @@ class TunnelLeases:
             slot = (self.acquire_slot() if self.acquire_slot else
                     next((i for i in range(1, 256) if i not in occupied), None))
             if slot is None:
-                raise ValueError("No free tuntom endpoints")
+                raise ValueError(tr('No free tuntom endpoints'))
             lease = TunnelLease(peer, slot, secrets.token_hex(32), self.clock() + self.ttl,
                                 self.pool, self.public_port_base)
             self.leases[peer] = lease
@@ -128,7 +130,7 @@ class TunnelLeases:
                     except Exception as exc:
                         errors.append(exc)
             if errors:
-                raise RuntimeError("Tunnel expiration cleanup incomplete") from errors[0]
+                raise RuntimeError(tr('Tunnel expiration cleanup incomplete')) from errors[0]
 
 
 class TunnelSessions:
@@ -161,7 +163,7 @@ class TunnelSessions:
                 return {"ok": True, "tunnel": lease.public(), "lease_seconds": self.leases.ttl}
             lease = self.leases.leases.get(peer)
             if lease is None or not secrets.compare_digest(str(request.get("context", "")), lease.context):
-                raise ValueError("Tunnel session expired or replaced")
+                raise ValueError(tr('Tunnel session expired or replaced'))
             if action == "tunnel-heartbeat":
                 if (getattr(self.backend, "supports_recovery", False)
                         and not self.backend.healthy(lease)):
@@ -172,4 +174,4 @@ class TunnelSessions:
             if action == "tunnel-close":
                 self.leases.release(peer)
                 return {"ok": True}
-            raise ValueError("Unknown tunnel operation")
+            raise ValueError(tr('Unknown tunnel operation'))

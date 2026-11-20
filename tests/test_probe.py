@@ -16,7 +16,7 @@ class ProbeTests(unittest.TestCase):
 
     def test_rejects_wrong_transaction(self):
         packet = struct.pack("!HHHHHH", 1, 0x8180, 0, 0, 0, 0)
-        with self.assertRaisesRegex(ValueError, "neodpovídá"):
+        with self.assertRaisesRegex(ValueError, "does not match"):
             parse_a_response(packet, 2)
 
     @patch("saslik.probe.subprocess.run")

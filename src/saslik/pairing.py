@@ -1,6 +1,8 @@
 """Certificate-free Skewer control transport. Never forwards to the public HTTP API."""
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import base64
 import fcntl
 import json
@@ -91,10 +93,10 @@ class PairingStore:
                     previous, previous_nonce = self.reservation
                     value = self.clients[previous]
                     if value["instance"] != instance or previous_nonce != nonce:
-                        raise ValueError("Invitation already reserved; regenerate it to cancel")
+                        raise ValueError(tr('Invitation already reserved; regenerate it to cancel'))
                     return {"identity": previous, "psk": encode(bytes.fromhex(value["key"]))}
                 if any(value["instance"] == instance for value in self.clients.values()):
-                    raise ValueError("Instance already registered; revoke its old pairing first")
+                    raise ValueError(tr('Instance already registered; revoke its old pairing first'))
                 client = "client-" + secrets.token_hex(16)
                 key = secrets.token_bytes(32)
                 value = {"instance": instance, "key": key.hex(), "state": "pending", "permissions": ["status", "tunnel"]}
@@ -103,7 +105,7 @@ class PairingStore:
                 return {"identity": client, "psk": encode(key)}
             value = self.clients.get(identity)
             if not value:
-                raise ValueError("Not authorized")
+                raise ValueError(tr('Not authorized'))
             if action == "commit":
                 if value["state"] == "pending":
                     self._save({**self.clients, identity: {**value, "state": "active"}})
@@ -117,12 +119,12 @@ class PairingStore:
             if (value["state"] == "active" and "tunnel" in value["permissions"] and tunnel
                     and action in {"tunnel-open", "tunnel-heartbeat", "tunnel-close"}):
                 return tunnel(identity, request, bytes.fromhex(value["key"]))
-            raise ValueError("Operation not permitted")
+            raise ValueError(tr('Operation not permitted'))
 
     def revoke(self, identity):
         with self.lock:
             if identity not in self.clients:
-                raise ValueError("Unknown client")
+                raise ValueError(tr('Unknown client'))
             self._save({key: value for key, value in self.clients.items() if key != identity})
             if self.reservation and self.reservation[0] == identity:
                 self.rotate()
@@ -135,7 +137,7 @@ class PskServer(socketserver.ThreadingTCPServer):
     def __init__(self, address, store: PairingStore, status, report=None, tunnel=None,
                  audit=None):
         if not hasattr(ssl.SSLContext, "set_psk_server_callback"):
-            raise RuntimeError("Skewer PSK requires Python 3.13+ with OpenSSL PSK support")
+            raise RuntimeError(tr('Skewer PSK requires Python 3.13+ with OpenSSL PSK support'))
         self.store, self.status = store, status
         self.report = report
         self.tunnel = tunnel
@@ -240,7 +242,7 @@ class PskHandler(socketserver.BaseRequestHandler):
                 try:
                     request = json.loads(raw)
                     if not isinstance(request, dict):
-                        raise ValueError("Expected an object")
+                        raise ValueError(tr('Expected an object'))
                     action = str(request.get("action", "unknown"))
                     response = self.server.store.request(identity, request, self.server.status, self.server.report, self.server.tunnel)
                     peer = identity if identity and identity != self.server.store.invitation else "pairing-invitation"
@@ -251,7 +253,7 @@ class PskHandler(socketserver.BaseRequestHandler):
                     peer = identity if identity and identity != self.server.store.invitation else "unpaired"
                     reason = " ".join(str(exc).split())[:200] or type(exc).__name__
                     self.server.audit(f"{peer} PSK {action} -> rejected: {reason}")
-                    response = {"error": "Request rejected"}
+                    response = {"error": tr('Request rejected')}
                 self.server.observe_client(identity, self.client_address[0], action, response)
                 connection.sendall(json.dumps(response).encode() + b"\n")
         except (OSError, ssl.SSLError):

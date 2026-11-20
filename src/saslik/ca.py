@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import hashlib
 import os
@@ -23,23 +25,23 @@ STORE_DEFINITIONS = {
     "firefox-flatpak": {"label": "Firefox Flatpak", "family": "Firefox", "variant": "Flatpak"},
     "librewolf": {"label": "LibreWolf", "family": "LibreWolf", "variant": "Native"},
     "librewolf-flatpak": {"label": "LibreWolf Flatpak", "family": "LibreWolf", "variant": "Flatpak"},
-    "chromium": {"label": "Chromium family / NSS", "family": "Chromium family", "variant": "Shared NSS"},
+    "chromium": {"label": tr('Chromium family / NSS'), "family": "Chromium family", "variant": "Shared NSS"},
     "chromium-snap": {"label": "Chromium Snap", "family": "Chromium", "variant": "Snap"},
     "brave-snap": {"label": "Brave Snap", "family": "Brave", "variant": "Snap"},
     "thunderbird": {"label": "Thunderbird", "family": "Thunderbird", "variant": "Native"},
     "thunderbird-snap": {"label": "Thunderbird Snap", "family": "Thunderbird", "variant": "Snap"},
-    "system": {"label": "Systémový store", "family": "System", "variant": "Ubuntu"},
+    "system": {"label": tr('System store'), "family": "System", "variant": "Ubuntu"},
 }
 STORE_LABELS = {key: value["label"] for key, value in STORE_DEFINITIONS.items()}
 
 FAMILY_DESCRIPTIONS = {
-    "Firefox": "Přidá CA do všech nalezených profilů Firefoxu. HTTPS provoz přes Smithproxy pak otevřeš bez varování o nedůvěryhodném certifikátu.",
-    "LibreWolf": "Přidá CA do izolovaných profilů LibreWolfu. Zachová jeho vlastní trust store a zpřístupní v něm TLS inspekci labu.",
-    "Chromium family": "Nastaví sdílený linuxový NSS store pro Chromium, Chrome, Vivaldi a Edge. Jedna instalace tak obslouží více nativních browserů.",
-    "Chromium": "Nastaví NSS důvěru pro Chromium a další browsery postavené na Chromiu.",
-    "Brave": "Přidá CA do izolovaného Brave Snap store, včetně ponechaných revizí. TLS inspekce přežije aktualizaci Snapu.",
-    "Thunderbird": "Přidá CA do profilů Thunderbirdu, aby přes Smithproxy důvěřoval kontrolovaným TLS spojením pošty.",
-    "System": "Nainstaluje CA pro celý Ubuntu systém. Pomůže nástrojům jako curl, Git a aplikacím používajícím systémový trust store; vyžádá si administrátorské potvrzení.",
+    "Firefox": tr('Adds the CA to all detected Firefox profiles. HTTPS traffic through Smithproxy will then open without untrusted certificate warnings.'),
+    "LibreWolf": tr('Adds the CA to isolated LibreWolf profiles. Preserves its own trust store and enables lab TLS inspection.'),
+    "Chromium family": tr('Configures the shared Linux NSS store for Chromium, Chrome, Vivaldi and Edge. One installation covers multiple native browsers.'),
+    "Chromium": tr('Configures NSS trust for Chromium and other Chromium-based browsers.'),
+    "Brave": tr('Adds the CA to the isolated Brave Snap store, including retained revisions. TLS inspection survives Snap updates.'),
+    "Thunderbird": tr('Adds the CA to Thunderbird profiles so inspected mail TLS connections through Smithproxy are trusted.'),
+    "System": tr('Installs the CA system-wide on Ubuntu. Helps tools such as curl, Git and applications using the system trust store; requires administrator approval.'),
 }
 
 
@@ -145,7 +147,7 @@ def store_status(instance: Instance) -> list[dict]:
                        "available": bool(databases),
                        "installed": bool(databases) and installed == len(databases),
                        "present": installed > 0,
-                       "detail": f"{installed}/{len(databases)} profilů" if databases else "nenalezen"})
+                       "detail": tr('{p0}/{p2} profiles', p0=f'{installed}', p2=f'{len(databases)}') if databases else "nenalezen"})
     target = system_certificate_path(instance.name)
     system_installed = False
     if expected and target.is_file():
@@ -158,17 +160,17 @@ def store_status(instance: Instance) -> list[dict]:
                    "available": bool(shutil.which("update-ca-certificates")),
                    "installed": system_installed,
                    "present": system_installed,
-                   "detail": "pro celý systém"})
+                   "detail": tr('system-wide')})
     return result
 
 
 def install_store(instance: Instance, store: str) -> int:
     source = certificate(instance)
     if not source.is_file():
-        raise RuntimeError("CA ještě není vygenerovaná; nejdřív rozpal lab.")
+        raise RuntimeError(tr('CA has not been generated yet; start the lab first.'))
     databases = [database for key, _label, database in nss_databases() if key == store]
     if not databases:
-        raise RuntimeError(f"Store {STORE_LABELS.get(store, store)} nebyl nalezen.")
+        raise RuntimeError(tr('Store {p1} was not found.', p1=f'{STORE_LABELS.get(store, store)}'))
     for database in databases:
         _certutil(["-D", "-d", f"sql:{database}", "-n", nickname(instance.name)], check=False)
         _certutil(["-A", "-d", f"sql:{database}", "-n", nickname(instance.name), "-t", "CT,,", "-i", str(source)])
@@ -178,7 +180,7 @@ def install_store(instance: Instance, store: str) -> int:
 def remove_store(instance: Instance, store: str) -> int:
     databases = [database for key, _label, database in nss_databases() if key == store]
     if not databases:
-        raise RuntimeError(f"Store {STORE_LABELS.get(store, store)} nebyl nalezen.")
+        raise RuntimeError(tr('Store {p1} was not found.', p1=f'{STORE_LABELS.get(store, store)}'))
     removed = 0
     for database in databases:
         result = _certutil(["-D", "-d", f"sql:{database}", "-n", nickname(instance.name)], check=False)
@@ -188,9 +190,9 @@ def remove_store(instance: Instance, store: str) -> int:
 
 def install_system(instance_name: str, source: Path) -> None:
     if os.geteuid() != 0:
-        raise RuntimeError("Instalace do systémového store vyžaduje administrátorská práva.")
+        raise RuntimeError(tr('Installing into the system store requires administrator privileges.'))
     if not source.is_file():
-        raise RuntimeError("Zdrojový CA certifikát neexistuje.")
+        raise RuntimeError(tr('Source CA certificate does not exist.'))
     target = system_certificate_path(instance_name)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
@@ -200,7 +202,7 @@ def install_system(instance_name: str, source: Path) -> None:
 
 def remove_system(instance_name: str) -> None:
     if os.geteuid() != 0:
-        raise RuntimeError("Odebrání ze systémového store vyžaduje administrátorská práva.")
+        raise RuntimeError(tr('Removing from the system store requires administrator privileges.'))
     system_certificate_path(instance_name).unlink(missing_ok=True)
     subprocess.run(["update-ca-certificates", "--fresh"], check=True)
 
@@ -208,7 +210,7 @@ def remove_system(instance_name: str) -> None:
 def _certutil(arguments: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
     binary = shutil.which("certutil")
     if not binary:
-        raise RuntimeError("Chybí certutil. Na Ubuntu/Debian nainstaluj: sudo apt install libnss3-tools")
+        raise RuntimeError(tr('certutil is missing. On Ubuntu/Debian install: sudo apt install libnss3-tools'))
     try:
         return subprocess.run(
             [binary, *arguments], check=check, text=True,
@@ -218,22 +220,22 @@ def _certutil(arguments: list[str], *, check: bool = True) -> subprocess.Complet
         detail = (exc.stderr or "").strip().splitlines()
         suffix = f" ({detail[-1]})" if detail else ""
         raise RuntimeError(
-            "Úprava NSS databáze selhala. Úplně ukonči browser a zkus to znovu" + suffix
+            tr('Failed to update NSS database. Fully quit the browser and try again') + suffix
         ) from exc
 
 
 def install(instance: Instance) -> None:
     source = certificate(instance)
     if not source.is_file():
-        raise RuntimeError("CA ještě není vygenerovaná; nejdřív rozpal lab.")
+        raise RuntimeError(tr('CA has not been generated yet; start the lab first.'))
     name = nickname(instance.name)
     databases = nss_databases()
     if not databases:
-        raise RuntimeError("Nebyla nalezena žádná Firefox/Chromium NSS databáze.")
+        raise RuntimeError(tr('No Firefox/Chromium NSS databases found.'))
     for _key, _browser, database in databases:
         _certutil(["-D", "-d", f"sql:{database}", "-n", name], check=False)
         _certutil(["-A", "-d", f"sql:{database}", "-n", name, "-t", "CT,,", "-i", str(source)])
-    print(f"CA nainstalována do {len(databases)} profilů. Restartuj browser.")
+    print(tr('CA installed in {p1} profiles. Restart your browser.', p1=f'{len(databases)}'))
 
 
 def remove(instance: Instance) -> None:
@@ -241,7 +243,7 @@ def remove(instance: Instance) -> None:
     for _key, _browser, database in nss_databases():
         result = _certutil(["-D", "-d", f"sql:{database}", "-n", nickname(instance.name)], check=False)
         removed += result.returncode == 0
-    print(f"CA odstraněna z {removed} NSS databází." if removed else "CA nebyla nainstalovaná.")
+    print(tr('CA removed from {p1} NSS databases.', p1=f'{removed}') if removed else tr('CA was not installed.'))
 
 
 def status(instance: Instance) -> int:
@@ -251,7 +253,7 @@ def status(instance: Instance) -> int:
         result = _certutil(["-L", "-d", f"sql:{database}", "-n", nickname(instance.name)], check=False)
         trusted = result.returncode == 0
         found += trusted
-    print(f"CA: trusted ({found}/{len(databases)} profilů)" if found else "CA: not installed")
+    print(tr('CA: trusted ({p1}/{p3} profiles)', p1=f'{found}', p3=f'{len(databases)}') if found else "CA: not installed")
     return 0 if databases and found == len(databases) else 1
 
 
@@ -265,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.action == "system-install":
             if args.certificate is None:
-                raise RuntimeError("Chybí cesta k certifikátu.")
+                raise RuntimeError(tr('Certificate path is missing.'))
             install_system(args.instance, args.certificate)
             return 0
         if args.action == "system-remove":

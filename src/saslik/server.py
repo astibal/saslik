@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from .i18n import (message as tr, current_language, localize, localize_log,
+                   localized_request, localize_markup)
+
 import json
 import base64
 import html
@@ -27,6 +30,7 @@ from .licensing import (LicensingError, licensing_report, tunnel_features,
 from .portal_auth import (ensure_portal_credentials, portal_account_info,
                           portal_appearance, record_portal_login,
                           set_portal_appearance, set_portal_password,
+                          portal_language, set_portal_language,
                           verify_portal_password)
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -103,6 +107,7 @@ PUBLIC_DOWNLOADS = frozenset({
     "/downloads/tuntom_arm64.deb",
 })
 PUBLIC_ASSETS = frozenset({
+    "/saslik-language.js", "/saslik-translations.js",
     "/saslik-theme.css", "/saslik-theme.js", "/saslik-palettes.json",
     "/login.css", "/login-connect.css", "/network-plan.css", "/connect.css",
     "/connect-custom.css", "/connect.js",
@@ -128,7 +133,7 @@ JSON_POST_PATHS = frozenset({
     "/api/crashes/clear", "/api/crashes/diagnose",
     "/api/spider/bootstrap", "/api/files/action", "/api/dev/patch",
     "/api/dev/debug", "/api/dev/gdb/session", "/api/portal-tls/renew",
-    "/api/account/password", "/api/account/theme", "/api/public-installers",
+    "/api/account/password", "/api/account/theme", "/api/account/language", "/api/public-installers",
     "/api/network-plan", "/api/probe-settings", "/api/probe/run",
     "/api/takeaways/action", "/api/workspace/ca/renew", "/api/ca/template",
 })
@@ -169,7 +174,7 @@ def log_tail(path: Path, limit: int = SASLIK_LOG_TAIL_BYTES) -> dict:
     except FileNotFoundError:
         return {"data": "", "revision": "missing", "truncated": False}
     return {
-        "data": data.decode("utf-8", "replace"),
+        "data": localize_log(data.decode("utf-8", "replace"), current_language()),
         "revision": f"{stat.st_mtime_ns}:{stat.st_size}",
         "truncated": stat.st_size > limit,
     }
@@ -202,7 +207,7 @@ def web_log_tail(root: Path, lab: Path, source: str) -> dict:
                 "truncated": truncated}
     filename = WEB_LOG_SOURCES.get(source)
     if filename is None:
-        raise ValueError("Neznámý zdroj logu.")
+        raise ValueError(tr('Unknown log source.'))
     return log_tail(lab / "state" / filename)
 
 
@@ -280,11 +285,11 @@ def public_installers(lab: Path) -> list[dict]:
 
 def save_public_installer_metadata(lab: Path, filename: str, values: dict) -> None:
     if not PUBLIC_INSTALLER_NAME.fullmatch(filename):
-        raise ValueError("Neplatný název instalátoru.")
+        raise ValueError(tr('Invalid installer name.'))
     root = lab / "public/installers"
     target = root / filename
     if target.is_symlink() or not target.is_file():
-        raise ValueError("Instalátor neexistuje.")
+        raise ValueError(tr('Installer does not exist.'))
     current = {item["file"]: item for item in public_installers(lab)}
     item = current.get(filename, {"file": filename})
     current[filename] = item
@@ -295,7 +300,7 @@ def save_public_installer_metadata(lab: Path, filename: str, values: dict) -> No
             item[key] = value[:limit]
     channel = str(values.get("channel", item.get("channel", "devel")))
     if channel not in {"stable", "beta", "devel", "nightly"}:
-        raise ValueError("Neplatný release channel.")
+        raise ValueError(tr('Invalid release channel.'))
     item["channel"] = channel
     item["order"] = int(values.get("order", item.get("order", 1000)))
     write_public_installer_manifest(lab, list(current.values()))
@@ -320,18 +325,18 @@ def _fetch_github_deb(url: str, label: str):
     final_url = urlparse(response.geturl())
     if final_url.scheme != "https" or final_url.hostname not in SKEWER_DEB_HOSTS:
         response.close()
-        raise ValueError(f"{label} release redirected outside the trusted download hosts.")
+        raise ValueError(tr('{p0} release redirected outside the trusted download hosts.', p0=f'{label}'))
     declared = int(response.headers.get("Content-Length", "0") or 0)
     if declared > SKEWER_DEB_MAX_BYTES:
         response.close()
-        raise ValueError(f"{label} package is unexpectedly large.")
+        raise ValueError(tr('{p0} package is unexpectedly large.', p0=f'{label}'))
     package = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
     total = 0
     try:
         while chunk := response.read(1024 * 1024):
             total += len(chunk)
             if total > SKEWER_DEB_MAX_BYTES:
-                raise ValueError(f"{label} package is unexpectedly large.")
+                raise ValueError(tr('{p0} package is unexpectedly large.', p0=f'{label}'))
             package.write(chunk)
     except Exception:
         package.close()
@@ -350,7 +355,7 @@ def fetch_skewer_windows(kind: str):
     try:
         url = SKEWER_WINDOWS_URLS[kind]
     except KeyError as exc:
-        raise ValueError("Unsupported Skewer Windows package.") from exc
+        raise ValueError(tr('Unsupported Skewer Windows package.')) from exc
     return _fetch_github_deb(url, "Skewer")
 
 
@@ -358,7 +363,7 @@ def fetch_tuntom_deb(architecture: str):
     try:
         url = TUNTOM_DEB_URLS[architecture]
     except KeyError as exc:
-        raise ValueError("Unsupported Tuntom package architecture.") from exc
+        raise ValueError(tr('Unsupported Tuntom package architecture.')) from exc
     return _fetch_github_deb(url, "Tuntom")
 
 
@@ -450,13 +455,13 @@ def client_network_view(peer: str, local: str) -> dict:
 def normalize_skewer_report(value: object) -> dict:
     """Validate the intentionally small, read-only client status document."""
     if not isinstance(value, dict) or value.get("version") != 1:
-        raise ValueError("Nepodporovaná verze Skewer reportu.")
+        raise ValueError(tr('Unsupported Skewer report version.'))
     hostname = str(value.get("hostname", "")).strip()
     if not hostname or len(hostname) > 253 or not re.fullmatch(r"[A-Za-z0-9_.-]+", hostname):
-        raise ValueError("Neplatný hostname ve Skewer reportu.")
+        raise ValueError(tr('Invalid hostname in Skewer report.'))
     ca = value.get("ca", {})
     if not isinstance(ca, dict) or not isinstance(ca.get("stores", []), list):
-        raise ValueError("Neplatný CA stav ve Skewer reportu.")
+        raise ValueError(tr('Invalid CA status in Skewer report.'))
     applications = []
     seen_applications = set()
     for raw in ca.get("applications", [])[:128]:
@@ -745,7 +750,7 @@ class SaslikServer(ThreadingHTTPServer):
                 return
             now = time.monotonic()
             if now < self.guardian_retry_after:
-                raise RuntimeError("Obnova Guardianu čeká na další pokus.")
+                raise RuntimeError(tr('Guardian recovery is waiting for another attempt.'))
             # A missing sudo ticket must not cause every polling request to
             # launch another sudo process. A valid cached ticket stays silent.
             self.guardian_retry_after = now + 5
@@ -773,7 +778,7 @@ class SaslikServer(ThreadingHTTPServer):
                 while not self.guardian_socket.exists() and time.monotonic() < deadline:
                     time.sleep(0.03)
                 if not self.guardian_socket.exists():
-                    raise RuntimeError("Privilegovaný guardian nenaběhl.")
+                    raise RuntimeError(tr('Privileged guardian failed to start.'))
             except (OSError, RuntimeError, subprocess.SubprocessError):
                 self.guardian_last_error = (
                     "cached sudo authorization is unavailable or Guardian failed to start"
@@ -798,13 +803,13 @@ class SaslikServer(ThreadingHTTPServer):
                           **options: object) -> dict:
         if not self.guardian_socket.exists():
             if action == "stop":
-                return {"ok": False, "error": "Guardian unavailable"}
+                return {"ok": False, "error": tr('Guardian unavailable')}
             try:
                 self.start_guardian()
             except (OSError, RuntimeError, subprocess.SubprocessError):
-                return {"ok": False, "error": "Guardian unavailable"}
+                return {"ok": False, "error": tr('Guardian unavailable')}
             if not self.guardian_socket.exists():
-                return {"ok": False, "error": "Guardian unavailable"}
+                return {"ok": False, "error": tr('Guardian unavailable')}
         target_lab = instance.data_dir if instance else self.runner.lab
         target_name = instance.name if instance else self.runner.instance
         payload = json.dumps({
@@ -830,7 +835,7 @@ class SaslikServer(ThreadingHTTPServer):
                 result = json.loads(response)
                 return result if isinstance(result, dict) else {"ok": False}
         except (OSError, ValueError):
-            return {"ok": False, "error": "Guardian communication failed"}
+            return {"ok": False, "error": tr('Guardian communication failed')}
 
     def guardian_stop(self) -> bool:
         return self.guardian_request("stop")
@@ -955,6 +960,7 @@ class Handler(BaseHTTPRequestHandler):
         data = template.replace("{{MOTTO}}", html.escape(secrets.choice(mottos))) \
                        .replace("{{TITLE}}", title).replace("{{SUBTITLE}}", subtitle) \
                        .replace("{{FORM}}", form).replace("{{ERROR}}", message).encode("utf-8")
+        data = localize_markup(data.decode("utf-8"), current_language()).encode("utf-8")
         data = versioned_html(data, "login.html")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -972,7 +978,7 @@ class Handler(BaseHTTPRequestHandler):
         if self._portal_session():
             return True
         if path.startswith("/api/"):
-            self._json({"error": "Authentication required"}, HTTPStatus.UNAUTHORIZED)
+            self._json({"error": tr('Authentication required')}, HTTPStatus.UNAUTHORIZED)
         else:
             self.send_response(HTTPStatus.SEE_OTHER)
             self.send_header("Location", "/login")
@@ -996,11 +1002,11 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(endpoints.get(key), str) and endpoints[key]
         ]
         items.extend((
-            {"kind": "TRUST", "title": "Certificate Authority",
-             "description": "Install this CA to trust TLS intercepted by the lab.",
+            {"kind": "TRUST", "title": tr('Certificate Authority'),
+             "description": tr('Install this CA to trust TLS intercepted by the lab.'),
              "url": "/connect/ca.pem", "open": True, "color": "#60e69a"},
             {"kind": "CLIENT", "title": "Skewer",
-             "description": "Connect a client and select applications routed through the lab.",
+             "description": tr('Connect a client and select applications routed through the lab.'),
              "url": "/api/skewer", "open": False, "color": "#ff8055"},
         ))
         workspace_address = str(self.server.runner.runtime.namespace_address)
@@ -1052,7 +1058,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             name = unquote(encoded_name)
             if not PUBLIC_INSTALLER_NAME.fullmatch(name):
-                raise ValueError("Invalid installer name")
+                raise ValueError(tr('Invalid installer name'))
             target = self.server.runner.lab / "public/installers" / name
             if target.is_symlink() or not target.is_file():
                 raise FileNotFoundError(name)
@@ -1083,7 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
                         if now - stamp < 60]
             self.server.login_failures[peer] = failures
         if len(failures) >= 5:
-            return self._login_page(error="Too many attempts. Try again in a minute.",
+            return self._login_page(error=tr('Too many attempts. Try again in a minute.'),
                                     status=HTTPStatus.TOO_MANY_REQUESTS)
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -1093,12 +1099,12 @@ class Handler(BaseHTTPRequestHandler):
             username = form.get("username", [""])[0]
             password = form.get("password", [""])[0]
         except (ValueError, UnicodeDecodeError):
-            return self._login_page(error="Invalid login request.", status=HTTPStatus.BAD_REQUEST)
+            return self._login_page(error=tr('Invalid login request.'), status=HTTPStatus.BAD_REQUEST)
         if not (secrets.compare_digest(username, self.server.portal_username)
                 and verify_portal_password(self.server.portal_credentials_path, password)):
             with self.server.login_failures_lock:
                 self.server.login_failures.setdefault(peer, failures).append(now)
-            return self._login_page(error="The username or password is incorrect.",
+            return self._login_page(error=tr('The username or password is incorrect.'),
                                     status=HTTPStatus.FORBIDDEN)
         with self.server.login_failures_lock:
             self.server.login_failures.pop(peer, None)
@@ -1108,7 +1114,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _setup(self) -> None:
         if self.server.portal_configured:
-            return self._login_page(error="This appliance has already been claimed.",
+            return self._login_page(error=tr('This appliance has already been claimed.'),
                                     status=HTTPStatus.CONFLICT)
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -1127,14 +1133,14 @@ class Handler(BaseHTTPRequestHandler):
                     "service_address", [str(current_plan.service_address)])[0],
             }
             if password != confirm:
-                return self._login_page(error="The passwords do not match.",
+                return self._login_page(error=tr('The passwords do not match.'),
                                         status=HTTPStatus.BAD_REQUEST,
                                         setup_values=setup_values)
             plan = NetworkPlan.parse(**setup_values)
             plan.validate(connected_networks())
             with self.server.portal_auth_lock:
                 if self.server.portal_configured:
-                    raise RuntimeError("This appliance has already been claimed.")
+                    raise RuntimeError(tr('This appliance has already been claimed.'))
                 self.server.apply_network_plan(plan)
                 set_portal_password(self.server.portal_credentials_path, password)
                 self.server.portal_configured = True
@@ -1159,6 +1165,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", "/")
         self.send_header("Set-Cookie", self._theme_cookie(appearance))
+        supplied_language = any(part.strip().startswith("saslik_language=")
+                                for part in self.headers.get("Cookie", "").split(";"))
+        language = (current_language() if supplied_language else
+                    portal_language(self.server.portal_credentials_path))
+        with self.server.portal_auth_lock:
+            set_portal_language(self.server.portal_credentials_path, language)
+        self.send_header("Set-Cookie", f"saslik_language={language}; Path=/; Max-Age=31536000; Secure; SameSite=Lax")
         self.send_header("Set-Cookie", f"saslik_session={token}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", "0")
@@ -1205,6 +1218,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    @localized_request
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
@@ -1270,11 +1284,11 @@ class Handler(BaseHTTPRequestHandler):
             state = jobs.get(job_id, {})
             artifact = str(state.get("artifact", ""))
             if state.get("state") != "done" or not artifact or Path(artifact).name != artifact:
-                return self._json({"error": "Takeaway artefakt není dostupný."},
+                return self._json({"error": tr('Takeaway artifact is unavailable.')},
                                   HTTPStatus.NOT_FOUND)
             target = takeaway_jobs_root(self.server.data_root) / job_id / artifact
             if not target.is_file():
-                return self._json({"error": "Takeaway artefakt chybí."},
+                return self._json({"error": tr('Takeaway artifact is missing.')},
                                   HTTPStatus.NOT_FOUND)
             update_takeaway_job(self.server.data_root, job_id, acknowledged=True)
             self.send_response(HTTPStatus.OK)
@@ -1304,7 +1318,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
         if path == "/api/portal-tls":
             if self.server.tls_certificate is None:
-                return self._json({"error": "HTTPS certificate is unavailable"},
+                return self._json({"error": tr('HTTPS certificate is unavailable')},
                                   HTTPStatus.SERVICE_UNAVAILABLE)
             return self._json(portal_tls_details(self.server.tls_certificate))
         if path == "/api/skewer":
@@ -1366,14 +1380,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._files_download(parsed.query)
         if path == "/api/dev/patches":
             if not self.server.devel:
-                return self._json({"error": "Dev režim není povolený."},
+                return self._json({"error": tr('Dev mode is disabled.')},
                                   HTTPStatus.FORBIDDEN)
             workspace = parse_qs(parsed.query).get("workspace", [""])[0]
             lab, _ = self._workspace_target(workspace)
             return self._json({"patches": list_patches(lab)})
         if path == "/api/dev/query":
             if not self.server.devel:
-                return self._json({"error": "Dev režim není povolený."},
+                return self._json({"error": tr('Dev mode is disabled.')},
                                   HTTPStatus.FORBIDDEN)
             name = parse_qs(parsed.query).get("name", [""])[0]
             try:
@@ -1386,14 +1400,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
         if path == "/api/dev/debug":
             if not self.server.devel:
-                return self._json({"error": "Dev režim není povolený."},
+                return self._json({"error": tr('Dev mode is disabled.')},
                                   HTTPStatus.FORBIDDEN)
             workspace = parse_qs(parsed.query).get("workspace", [""])[0]
             lab, name = self._workspace_target(workspace)
             return self._json(self._debug_payload(lab, name))
         if path == "/api/dev/gdb/session":
             if not self.server.devel:
-                return self._json({"error": "Dev režim není povolený."},
+                return self._json({"error": tr('Dev mode is disabled.')},
                                   HTTPStatus.FORBIDDEN)
             return self._gdb_read(parse_qs(parsed.query).get("session", [""])[0])
         if path == "/api/workspace/settings":
@@ -1468,7 +1482,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.runner.lab, self.server.runner.instance
         instance = Instance.load(workspace)
         if workspace not in {item.name for item in Instance.discover()}:
-            raise RuntimeError(f"Workspace neexistuje: {workspace}")
+            raise RuntimeError(tr('Workspace does not exist: {p1}', p1=f'{workspace}'))
         return instance.data_dir, instance.name
 
     def _file_query(self, query: str) -> tuple[Path, str]:
@@ -1512,18 +1526,18 @@ class Handler(BaseHTTPRequestHandler):
         operation = str(body.get("operation", "metadata"))
         filename = str(body.get("file", ""))
         if not PUBLIC_INSTALLER_NAME.fullmatch(filename):
-            raise ValueError("Neplatný název instalátoru.")
+            raise ValueError(tr('Invalid installer name.'))
         if operation == "metadata":
             save_public_installer_metadata(lab, filename, body)
         elif operation == "delete":
             target = lab / "public/installers" / filename
             if target.is_symlink() or not target.is_file():
-                raise ValueError("Instalátor neexistuje.")
+                raise ValueError(tr('Installer does not exist.'))
             target.unlink()
             write_public_installer_manifest(
                 lab, [item for item in public_installers(lab) if item["file"] != filename])
         else:
-            raise ValueError("Neznámá operace instalátoru.")
+            raise ValueError(tr('Unknown installer operation.'))
         self._json({"ok": True, "installers": public_installers(lab)})
 
     def _files_read(self, query: str) -> None:
@@ -1531,11 +1545,11 @@ class Handler(BaseHTTPRequestHandler):
             lab, value = self._file_query(query)
             data = read_file(lab, value)
             if b"\0" in data:
-                raise ValueError("Binární soubor nelze otevřít v textovém editoru.")
+                raise ValueError(tr('Cannot open a binary file in the text editor.'))
             self._json({"path": value, "content": data.decode("utf-8"),
                         "revision": file_revision(lab, value)})
         except UnicodeDecodeError:
-            self._json({"error": "Soubor není platný UTF-8 text."}, HTTPStatus.BAD_REQUEST)
+            self._json({"error": tr('File is not valid UTF-8 text.')}, HTTPStatus.BAD_REQUEST)
         except (OSError, ValueError, RuntimeError) as exc:
             self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -1544,9 +1558,9 @@ class Handler(BaseHTTPRequestHandler):
             lab, value = self._file_query(query)
             target, relative = target_path(lab, value)
             if is_secret(relative):
-                raise PermissionError("Secret soubor nelze stáhnout přes Files API.")
+                raise PermissionError(tr('Cannot download a secret file through the Files API.'))
             if not target.is_file():
-                raise ValueError("Stáhnout lze pouze běžný soubor.")
+                raise ValueError(tr('Only regular files can be downloaded.'))
             filename = target.name.replace('"', "")
             ascii_name = filename.encode("ascii", "ignore").decode() or "download"
             self.send_response(HTTPStatus.OK)
@@ -1567,7 +1581,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             package, size = fetch_tuntom_deb(architecture)
         except (HTTPError, URLError, OSError, ValueError) as exc:
-            return self._json({"error": f"Tuntom balíček se nepodařilo stáhnout: {exc}"},
+            return self._json({"error": tr('Failed to download the Tuntom package: {p1}', p1=f'{exc}')},
                               HTTPStatus.BAD_GATEWAY)
         try:
             self.send_response(HTTPStatus.OK)
@@ -1587,7 +1601,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             package, size = fetch_skewer_deb()
         except (HTTPError, URLError, OSError, ValueError) as exc:
-            return self._json({"error": f"Skewer balíček se nepodařilo stáhnout: {exc}"},
+            return self._json({"error": tr('Failed to download the Skewer package: {p1}', p1=f'{exc}')},
                               HTTPStatus.BAD_GATEWAY)
         try:
             self.send_response(HTTPStatus.OK)
@@ -1612,7 +1626,7 @@ class Handler(BaseHTTPRequestHandler):
             filename, content_type = filenames[kind]
             package, size = fetch_skewer_windows(kind)
         except (KeyError, HTTPError, URLError, OSError, ValueError) as exc:
-            return self._json({"error": f"Skewer balíček se nepodařilo stáhnout: {exc}"},
+            return self._json({"error": tr('Failed to download the Skewer package: {p1}', p1=f'{exc}')},
                               HTTPStatus.BAD_GATEWAY)
         try:
             self.send_response(HTTPStatus.OK)
@@ -1630,14 +1644,14 @@ class Handler(BaseHTTPRequestHandler):
     def _files_upload(self, query: str) -> None:
         try:
             if self.headers.get("X-Saslik-CSRF") != self.server.csrf:
-                return self._json({"error": "Neplatný CSRF token."}, HTTPStatus.FORBIDDEN)
+                return self._json({"error": tr('Invalid CSRF token.')}, HTTPStatus.FORBIDDEN)
             lab, value = self._file_query(query)
             length = int(self.headers.get("Content-Length", "0"))
             if length < 0 or length > 1024 * 1024 * 1024:
-                raise ValueError("Soubor je příliš velký.")
+                raise ValueError(tr('File is too large.'))
             payload = self.rfile.read(length)
             if len(payload) != length:
-                raise ValueError("Upload byl přerušen.")
+                raise ValueError(tr('Upload was interrupted.'))
             write_file(lab, value, payload)
             self._json({"ok": True, "path": value})
         except (OSError, ValueError, RuntimeError) as exc:
@@ -1650,14 +1664,14 @@ class Handler(BaseHTTPRequestHandler):
         if operation == "save":
             content = body.get("content", "")
             if not isinstance(content, str) or len(content.encode("utf-8")) > 2 * 1024 * 1024:
-                raise ValueError("Text je pro editor příliš velký.")
+                raise ValueError(tr('Text is too large for the editor.'))
             write_file(lab, value, content.encode("utf-8"))
         elif operation == "mkdir":
             make_directory(lab, value)
         elif operation == "delete":
             delete_path(lab, value, override_locked=body.get("override_locked") is True)
         else:
-            raise ValueError("Neznámá souborová operace.")
+            raise ValueError(tr('Unknown file operation.'))
         self._json({"ok": True})
 
     def _ca(self, identity: str = "", workspace: str = "") -> None:
@@ -1665,7 +1679,7 @@ class Handler(BaseHTTPRequestHandler):
         root = identity_root(lab, identity or active_name(lab, instance), instance)
         path = root / ("certs/default/ca-cert.pem" if root.name == "state" else "certs-default/ca-cert.pem")
         if not path.is_file():
-            return self.send_error(HTTPStatus.NOT_FOUND, "CA ještě není vygenerovaná")
+            return self.send_error(HTTPStatus.NOT_FOUND, tr('CA has not been generated yet'))
         data = path.read_bytes()
         certificate_name = re.sub(r"[^A-Za-z0-9._-]+", "_", identity or instance).strip("._-")
         filename = f"Saslik_{certificate_name or 'workspace'}_CA.pem"
@@ -1691,7 +1705,7 @@ class Handler(BaseHTTPRequestHandler):
         if result.returncode:
             path.unlink(missing_ok=True)
             return self._json({"error": result.stderr.strip() or
-                               "Uložení binary bundle selhalo."}, HTTPStatus.BAD_REQUEST)
+                               tr('Failed to save binary bundle.')}, HTTPStatus.BAD_REQUEST)
         try:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/gzip")
@@ -1727,6 +1741,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    @localized_request
     def do_POST(self) -> None:
         path = urlparse(self.path).path
         if path == "/login":
@@ -1743,7 +1758,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 declared = int(self.headers.get("Content-Length", "0"))
                 if declared < 1 or declared > 256 * 1024:
-                    return self._json({"error": "Skewer report má neplatnou velikost."},
+                    return self._json({"error": tr('Skewer report has an invalid size.')},
                                       HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
                 report = normalize_skewer_report(json.loads(self.rfile.read(declared)))
                 report["received_at"] = time.time()
@@ -1755,10 +1770,10 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
                 return self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
         if self.headers.get("X-Saslik-CSRF") != self.server.csrf:
-            return self._json({"error": "Neplatný CSRF token."}, HTTPStatus.FORBIDDEN)
+            return self._json({"error": tr('Invalid CSRF token.')}, HTTPStatus.FORBIDDEN)
         if path == "/api/skewer/pairing":
             if self.server.psk_server is None:
-                return self._json({"error": "PSK endpoint není dostupný."}, HTTPStatus.SERVICE_UNAVAILABLE)
+                return self._json({"error": tr('PSK endpoint is unavailable.')}, HTTPStatus.SERVICE_UNAVAILABLE)
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 4096:
@@ -1780,7 +1795,7 @@ class Handler(BaseHTTPRequestHandler):
                     with self.server.tunnel_targets_lock:
                         self.server.tunnel_targets.pop(identity, None)
                     if not result.get("ok"):
-                        return self._json({"error": "Credential revoked; tunnel cleanup pending lease expiry"}, status=503)
+                        return self._json({"error": tr('Credential revoked; tunnel cleanup pending lease expiry')}, status=503)
                 elif action not in {"link", "list"}:
                     raise ValueError()
                 if action == "list":
@@ -1793,9 +1808,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"link": link,
                                    "qr": pairing_qr_data_url(link)})
             except (ValueError, TypeError, KeyError):
-                return self._json({"error": "Neplatný požadavek párování."}, HTTPStatus.BAD_REQUEST)
+                return self._json({"error": tr('Invalid pairing request.')}, HTTPStatus.BAD_REQUEST)
         if path.startswith("/api/dev/") and not self.server.devel:
-            return self._json({"error": "Dev režim není povolený. Spusť Saslik s --devel."},
+            return self._json({"error": tr('Dev mode is disabled. Start Saslik with --devel.')},
                               HTTPStatus.FORBIDDEN)
         if path == "/api/binary/load":
             return self._binary_load()
@@ -1811,7 +1826,7 @@ class Handler(BaseHTTPRequestHandler):
                      3 * 1024 * 1024 if path == "/api/files/action" else
                      2 * MAX_PATCH_BYTES + 65536 if path == "/api/dev/patch" else 4096)
             if declared > limit:
-                return self._json({"error": "Požadavek je příliš velký."},
+                return self._json({"error": tr('Request is too large.')},
                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             length = min(declared, limit)
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -1821,13 +1836,13 @@ class Handler(BaseHTTPRequestHandler):
                 if operation == "start":
                     if any(item.get("state") in {"queued", "running"}
                            for item in list_takeaway_jobs(self.server.data_root)):
-                        return self._json({"error": "Jiný Takeaway se už peče."},
+                        return self._json({"error": tr('Another Takeaway is already cooking.')},
                                           HTTPStatus.CONFLICT)
                     available = {item.name for item in Instance.discover()
                                  if item.data_dir.is_dir()}
                     requested = [str(item) for item in body.get("workspaces", [])]
                     if not requested or not set(requested).issubset(available):
-                        return self._json({"error": "Vyber existující workspace."},
+                        return self._json({"error": tr('Select an existing workspace.')},
                                           HTTPStatus.BAD_REQUEST)
                     check = takeaway_preflight(self.server.data_root,
                                                takeaway_source_checkout())
@@ -1835,7 +1850,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"error": " ".join(check["errors"]),
                                            "preflight": check}, HTTPStatus.CONFLICT)
                     if check["warnings"] and not body.get("accept_warnings"):
-                        return self._json({"error": "Takeaway vyžaduje potvrzení varování.",
+                        return self._json({"error": tr('Takeaway requires acknowledgment of the warnings.'),
                                            "preflight": check}, HTTPStatus.CONFLICT)
                     state = create_takeaway_job(self.server.data_root, requested)
                     result = self.server.guardian_exchange("takeaway-start", job=state["id"])
@@ -1855,7 +1870,7 @@ class Handler(BaseHTTPRequestHandler):
                 if operation == "delete":
                     delete_takeaway_job(self.server.data_root, job_id)
                     return self._json({"ok": True})
-                return self._json({"error": "Neznámá Takeaway operace."},
+                return self._json({"error": tr('Unknown Takeaway operation.')},
                                   HTTPStatus.BAD_REQUEST)
             if path == "/api/probe-settings":
                 previous = load_probe_settings(self.server.data_root)
@@ -1867,7 +1882,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.server.guardian_exchange("probe-config")
                 if not result.get("ok"):
                     return self._json(
-                        {"error": result.get("error", "Probe nelze překonfigurovat.")},
+                        {"error": result.get("error", tr('Cannot reconfigure probe.'))},
                         HTTPStatus.SERVICE_UNAVAILABLE)
                 self.server.runner._health_cache = (0.0, {})
                 return self._json({"ok": True, **value})
@@ -1888,7 +1903,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/network-plan":
                 if self.server.network_plan_busy():
                     return self._json(
-                        {"error": "Nejdřív zastav všechny workspaces a probíhající operace."},
+                        {"error": tr('Stop all workspaces and ongoing operations first.')},
                         HTTPStatus.CONFLICT)
                 plan = NetworkPlan.parse(
                     str(body.get("workspace_pool", "")),
@@ -1902,7 +1917,7 @@ class Handler(BaseHTTPRequestHandler):
                 current = str(body.get("current", ""))
                 password = str(body.get("password", ""))
                 if not verify_portal_password(self.server.portal_credentials_path, current):
-                    return self._json({"error": "Současné heslo není správné."},
+                    return self._json({"error": tr('Current password is incorrect.')},
                                       HTTPStatus.BAD_REQUEST)
                 try:
                     set_portal_password(self.server.portal_credentials_path, password)
@@ -1915,6 +1930,14 @@ class Handler(BaseHTTPRequestHandler):
                     if deadline > time.monotonic():
                         self.server.portal_sessions[token] = deadline
                 return self._json({"ok": True})
+            if path == "/api/account/language":
+                try:
+                    with self.server.portal_auth_lock:
+                        language = set_portal_language(self.server.portal_credentials_path,
+                                                       body.get("language"))
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return self._json({"ok": True, "language": language})
             if path == "/api/account/theme":
                 try:
                     with self.server.portal_auth_lock:
@@ -1963,7 +1986,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif operation == "clear":
                     result = {"cleared": clear_patch_history(lab)}
                 else:
-                    raise ValueError("Neznámá operace patch journalu.")
+                    raise ValueError(tr('Unknown patch journal operation.'))
                 return self._json({"ok": True, "result": result,
                                    "patches": list_patches(lab),
                                    "source_changes": source_changes(lab)})
@@ -1972,11 +1995,11 @@ class Handler(BaseHTTPRequestHandler):
                 component = str(body.get("component", ""))
                 operation = str(body.get("operation", "start"))
                 if operation not in {"start", "stop"}:
-                    raise ValueError("Neznámá GDB operace.")
+                    raise ValueError(tr('Unknown GDB operation.'))
                 if not self.server.guardian_request(
                         f"gdb-{operation}", Instance(instance, self.server.runner.egress),
                         component=component):
-                    raise RuntimeError("Privilegovaný GDB helper operaci odmítl.")
+                    raise RuntimeError(tr('Privileged GDB helper rejected the operation.'))
                 return self._json({"ok": True, **self._debug_payload(lab, instance)})
             if path == "/api/dev/gdb/session":
                 return self._gdb_session(body)
@@ -1998,7 +2021,7 @@ class Handler(BaseHTTPRequestHandler):
                 lab, _ = self._workspace_target(workspace)
                 settings = body.get("settings", {})
                 if not isinstance(settings, dict):
-                    raise ValueError("Settings musí být objekt.")
+                    raise ValueError(tr('Settings must be an object.'))
                 provision_settings(lab, settings)
                 return self._json({"ok": True, "settings": public_settings(lab)})
             if path == "/api/workspace/ca/renew":
@@ -2017,7 +2040,7 @@ class Handler(BaseHTTPRequestHandler):
                 if restarted and not self.server.guardian_request(
                         "restart-component", instance, component="smithproxy"):
                     return self._json(
-                        {"error": "CA byla obnovena, ale Smithproxy se nepodařilo restartovat.",
+                        {"error": tr('CA was renewed, but Smithproxy could not be restarted.'),
                          "ca": details}, HTTPStatus.SERVICE_UNAVAILABLE)
                 return self._json({"ok": True, "restarted": restarted, "ca": details})
             if path == "/api/ca/template":
@@ -2032,10 +2055,10 @@ class Handler(BaseHTTPRequestHandler):
                 lab, instance_name = self._workspace_target(workspace)
                 instance = Instance.load(instance_name)
                 if signal_number not in {9, 11}:
-                    raise ValueError("Povolené signály jsou pouze 9 a 11.")
+                    raise ValueError(tr('Only signals 9 and 11 are allowed.'))
                 if not self.server.guardian_request("diagnose-smithproxy", instance,
                                                     signal=signal_number):
-                    raise RuntimeError("Diagnostické ukončení Smithproxy selhalo.")
+                    raise RuntimeError(tr('Diagnostic termination of Smithproxy failed.'))
                 return self._json({"ok": True})
             if path == "/api/action" and str(body.get("action", "")) == "stop":
                 if self.server.guardian_stop():
@@ -2056,7 +2079,7 @@ class Handler(BaseHTTPRequestHandler):
     def _spider_bootstrap_issue(self, origin: str) -> None:
         parsed_origin = urlparse(origin)
         if parsed_origin.scheme not in {"http", "https"} or not parsed_origin.netloc:
-            raise ValueError("Spider origin není platný.")
+            raise ValueError(tr('Invalid Spider origin.'))
         normalized_origin = f"{parsed_origin.scheme}://{parsed_origin.netloc}"
         values = {}
         for line in (self.server.runner.lab / "state/state.env").read_text(
@@ -2066,7 +2089,7 @@ class Handler(BaseHTTPRequestHandler):
                 values[key] = value
         token = values.get("SPIDER_TOKEN", "")
         if not token:
-            raise RuntimeError("Workspace nemá Spider token.")
+            raise RuntimeError(tr('Workspace has no Spider token.'))
         backend = self.server.runner.snapshot().get("endpoints", {}).get(
             "spider_backend",
             f"{self.server.runner.runtime.web_prefix}/spider-api/")
@@ -2079,14 +2102,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             declared = int(self.headers.get("Content-Length", "0"))
             if declared > 4096:
-                return self._json({"error": "Požadavek je příliš velký."},
+                return self._json({"error": tr('Request is too large.')},
                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                                   cors_origin=origin)
             body = json.loads(self.rfile.read(declared) or b"{}")
             grant = self.server.spider_bootstraps.redeem(
                 str(body.get("code", "")), origin)
             if grant is None:
-                return self._json({"error": "Bootstrap kód je neplatný nebo vypršel."},
+                return self._json({"error": tr('Bootstrap code is invalid or expired.')},
                                   HTTPStatus.UNAUTHORIZED, cors_origin=origin)
             self._json({"backend": grant.backend, "token": grant.token},
                        cors_origin=grant.origin)
@@ -2127,7 +2150,7 @@ class Handler(BaseHTTPRequestHandler):
             count = save_crash_bundle(lab, path)
             if not count:
                 path.unlink(missing_ok=True)
-                return self._json({"error": "Workspace nemá žádné crash reporty."},
+                return self._json({"error": tr('Workspace has no crash reports.')},
                                   HTTPStatus.NOT_FOUND)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/gzip")
@@ -2176,13 +2199,13 @@ class Handler(BaseHTTPRequestHandler):
         instance = Instance.load(workspace)
         if operation == "stop":
             if not self.server.guardian_request("stop", instance):
-                raise RuntimeError("Guardian workspace nezastavil.")
+                raise RuntimeError(tr('Guardian did not stop the workspace.'))
             return self._json({"ok": True, "workspace": workspace})
         if operation == "discard-source-changes":
             if self.server.runner.operation_running():
-                raise RuntimeError("Počkej na dokončení právě probíhající operace.")
+                raise RuntimeError(tr('Wait for the current operation to finish.'))
             if component and component not in COMPONENT_SOURCES:
-                raise ValueError(f"Neznámá komponenta: {component}")
+                raise ValueError(tr('Unknown component: {p1}', p1=f'{component}'))
             changed = source_changes(instance.data_dir)
             if component:
                 changed = [name for name in changed
@@ -2195,10 +2218,10 @@ class Handler(BaseHTTPRequestHandler):
                                     text=True)
             if result.returncode:
                 raise RuntimeError(result.stderr.strip() or
-                                   "Zahození lokálních změn selhalo.")
+                                   tr('Failed to discard local changes.'))
             return self._json({"ok": True, "workspace": workspace, "discarded": changed})
         if self.server.runner.operation_running():
-            raise RuntimeError("Workspace nelze přepnout během probíhající operace.")
+            raise RuntimeError(tr('Cannot switch workspaces while an operation is in progress.'))
         services = SystemdComponents(instance.data_dir, instance.name,
                                      self.server.runner.expose_address,
                                      devel=self.server.devel).status()
@@ -2210,10 +2233,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "workspace": instance.name})
         if any(value.get("state") in {"running", "starting"}
                for value in services.values()):
-            raise RuntimeError("Běžící workspace nelze přejmenovat, klonovat ani smazat.")
+            raise RuntimeError(tr('Cannot rename, clone or delete a running workspace.'))
         if operation == "create":
             if workspace in {item.name for item in Instance.discover()}:
-                raise RuntimeError(f"Workspace už existuje: {workspace}")
+                raise RuntimeError(tr('Workspace already exists: {p1}', p1=f'{workspace}'))
             instance.ensure_config()
             self.server.runner.select_instance(instance)
             remember_instance(instance.name)
@@ -2227,26 +2250,26 @@ class Handler(BaseHTTPRequestHandler):
                 dirty_sources=dirty_sources)
             if not result.get("ok"):
                 raise RuntimeError(str(result.get("error") or
-                                       "Klonování workspace selhalo."))
+                                       tr('Workspace clone failed.')))
             self.server.refresh_gateway()
             return self._json({"ok": True, "workspace": new_name})
         if operation == "delete":
             if instance.name == self.server.runner.instance:
-                raise RuntimeError("Aktuálně vybraný workspace nejdřív přepni na jiný.")
+                raise RuntimeError(tr('Switch to another workspace first.'))
             result = self.server.guardian_exchange("delete-workspace", instance)
             if not result.get("ok"):
                 raise RuntimeError(str(result.get("error") or
-                                       "Smazání workspace selhalo."))
+                                       tr('Workspace deletion failed.')))
             self.server.refresh_gateway()
             return self._json({"ok": True, "workspace": workspace})
         if operation != "rename":
-            raise RuntimeError("Neznámá workspace operace.")
+            raise RuntimeError(tr('Unknown workspace operation.'))
         command = ["sudo", "-n", sys.executable, "-m", "saslik.instance", "rename",
                    workspace, new_name]
         result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                 text=True)
         if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "Přejmenování workspace selhalo.")
+            raise RuntimeError(result.stderr.strip() or tr('Workspace rename failed.'))
         if self.server.runner.instance == workspace:
             renamed = Instance.load(new_name)
             renamed.ensure_config()
@@ -2260,21 +2283,21 @@ class Handler(BaseHTTPRequestHandler):
         services = self.server.runner._service_status()
         if self.server.runner.operation_running() or any(
                 value.get("state") in {"running", "starting"} for value in services.values()):
-            raise RuntimeError("Binary bundle lze měnit jen při zastaveném workspace.")
+            raise RuntimeError(tr('Binary bundle can only be changed while the workspace is stopped.'))
 
     def _binary_load(self) -> None:
         try:
             self._lab_must_be_stopped()
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 1024 * 1024 * 1024:
-                raise RuntimeError("Binary bundle chybí nebo je příliš velký.")
+                raise RuntimeError(tr('Binary bundle is missing or too large.'))
             with tempfile.NamedTemporaryFile(prefix="saslik-binary-", suffix=".tar.gz",
                                              delete=False) as target:
                 remaining = length
                 while remaining:
                     chunk = self.rfile.read(min(1024 * 1024, remaining))
                     if not chunk:
-                        raise RuntimeError("Binary bundle byl přerušen.")
+                        raise RuntimeError(tr('Binary bundle was interrupted.'))
                     target.write(chunk)
                     remaining -= len(chunk)
                 path = Path(target.name)
@@ -2285,7 +2308,7 @@ class Handler(BaseHTTPRequestHandler):
                                     text=True)
             path.unlink(missing_ok=True)
             if result.returncode:
-                raise RuntimeError(result.stderr.strip() or "Načtení binary bundle selhalo.")
+                raise RuntimeError(result.stderr.strip() or tr('Failed to load binary bundle.'))
             self._json({"ok": True})
         except (OSError, RuntimeError, ValueError) as exc:
             self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -2298,7 +2321,7 @@ class Handler(BaseHTTPRequestHandler):
             result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                     text=True)
             if result.returncode:
-                raise RuntimeError(result.stderr.strip() or "Přepnutí na Git build selhalo.")
+                raise RuntimeError(result.stderr.strip() or tr('Failed to switch to Git build.'))
             self._json({"ok": True})
         except (OSError, RuntimeError) as exc:
             self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
@@ -2308,9 +2331,9 @@ class Handler(BaseHTTPRequestHandler):
         services = self.server.runner._service_status()
         if self.server.runner.operation_running() or any(
                 value.get("state") in {"running", "starting"} for value in services.values()):
-            raise RuntimeError("Identitu lze přepnout jen při zastaveném workspace.")
+            raise RuntimeError(tr('Identity can only be switched while the workspace is stopped.'))
         if operation not in {"activate", "rotate", "import", "rename"}:
-            raise RuntimeError("Neznámá operace s identitou.")
+            raise RuntimeError(tr('Unknown identity operation.'))
         command = ["sudo", "-n", sys.executable, "-m", "saslik.identity", operation,
                    str(self.server.runner.lab)]
         if operation in {"activate", "import", "rename"}:
@@ -2324,9 +2347,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 data = base64.b64decode(bundle, validate=True)
             except ValueError as exc:
-                raise RuntimeError("Identity bundle není platně zakódovaný.") from exc
+                raise RuntimeError(tr('Identity bundle encoding is invalid.')) from exc
             if len(data) > 16 * 1024 * 1024:
-                raise RuntimeError("Identity bundle je příliš velký.")
+                raise RuntimeError(tr('Identity bundle is too large.'))
             temporary = tempfile.NamedTemporaryFile(prefix="saslik-identity-", suffix=".zip",
                                                      delete=False)
             temporary.write(data)
@@ -2341,12 +2364,12 @@ class Handler(BaseHTTPRequestHandler):
             if temporary:
                 Path(temporary.name).unlink(missing_ok=True)
         if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "Přepnutí identity selhalo.")
+            raise RuntimeError(result.stderr.strip() or tr('Identity switch failed.'))
         self._json({"ok": True, "identity": identity})
 
     def _ca_action(self, store: str, operation: str = "install") -> None:
         if operation not in {"install", "remove"}:
-            raise ValueError("Neznámá operace s CA store.")
+            raise ValueError(tr('Unknown CA store operation.'))
         instance = Instance(self.server.runner.instance, self.server.runner.egress)
         if store == "system":
             pkexec = shutil.which("pkexec")
@@ -2362,7 +2385,7 @@ class Handler(BaseHTTPRequestHandler):
                 if operation == "install":
                     command += ["--certificate", str(source)]
             else:
-                raise RuntimeError("Chybí pkexec nebo nakonfigurovaný SUDO_ASKPASS.")
+                raise RuntimeError(tr('pkexec or a configured SUDO_ASKPASS is missing.'))
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
             return self._json({"pending": True}, HTTPStatus.ACCEPTED)
@@ -2385,7 +2408,7 @@ class Handler(BaseHTTPRequestHandler):
         with self.server.cli_lock:
             cli = self.server.cli_sessions.get(session)
         if cli is None:
-            return self._json({"error": "CLI relace neexistuje."}, HTTPStatus.NOT_FOUND)
+            return self._json({"error": tr('CLI session does not exist.')}, HTTPStatus.NOT_FOUND)
         cli.last_seen = time.monotonic()
         if action == "write":
             data = str(body.get("data", "")).replace("\r\n", "\n").replace("\r", "\n")
@@ -2396,7 +2419,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.cli_sessions.pop(session, None)
             cli.stream.close()
             return self._json({"ok": True})
-        self._json({"error": "Neznámá CLI akce."}, HTTPStatus.BAD_REQUEST)
+        self._json({"error": tr('Unknown CLI action.')}, HTTPStatus.BAD_REQUEST)
 
     def _gdb_session(self, body: dict) -> None:
         action = str(body.get("action", ""))
@@ -2408,10 +2431,10 @@ class Handler(BaseHTTPRequestHandler):
             states = {item["component"]: item for item in debug_status(lab, instance)}
             state = states.get(component)
             if not state or not state.get("active"):
-                raise RuntimeError("Nejdřív spusť gdbserver pro tuto komponentu.")
+                raise RuntimeError(tr('Start gdbserver for this component first.'))
             gdb = shutil.which("gdb")
             if not gdb:
-                raise RuntimeError("Chybí GDB. Nainstaluj balíček gdb.")
+                raise RuntimeError(tr('GDB is missing. Install the gdb package.'))
             binary = component_binary(lab, component)
             port = DEBUG_COMPONENTS[component][1]
             master, slave = pty.openpty()
@@ -2429,7 +2452,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"session": session_id, "component": component})
         session = self.server.gdb_sessions.get(session_id)
         if session is None:
-            return self._json({"error": "GDB relace neexistuje."}, HTTPStatus.NOT_FOUND)
+            return self._json({"error": tr('GDB session does not exist.')}, HTTPStatus.NOT_FOUND)
         session.last_seen = time.monotonic()
         if action == "write":
             os.write(session.fd, str(body.get("data", "")).encode("utf-8"))
@@ -2438,7 +2461,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.gdb_sessions.pop(session_id, None)
             session.close()
             return self._json({"ok": True})
-        return self._json({"error": "Neznámá GDB akce."}, HTTPStatus.BAD_REQUEST)
+        return self._json({"error": tr('Unknown GDB action.')}, HTTPStatus.BAD_REQUEST)
 
     def _debug_payload(self, lab: Path, instance: str) -> dict[str, object]:
         address = ipaddress.ip_address(self.client_address[0])
@@ -2455,7 +2478,7 @@ class Handler(BaseHTTPRequestHandler):
     def _gdb_read(self, session_id: str) -> None:
         session = self.server.gdb_sessions.get(session_id)
         if session is None:
-            return self._json({"error": "GDB relace neexistuje."}, HTTPStatus.NOT_FOUND)
+            return self._json({"error": tr('GDB session does not exist.')}, HTTPStatus.NOT_FOUND)
         session.last_seen = time.monotonic()
         chunks = []
         try:
@@ -2485,7 +2508,7 @@ class Handler(BaseHTTPRequestHandler):
         with self.server.cli_lock:
             cli = self.server.cli_sessions.get(session)
         if cli is None:
-            return self._json({"error": "CLI relace neexistuje."}, HTTPStatus.NOT_FOUND)
+            return self._json({"error": tr('CLI session does not exist.')}, HTTPStatus.NOT_FOUND)
         cli.last_seen = time.monotonic()
         stream = cli.stream
         chunks = []
@@ -2544,7 +2567,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, value: dict, status: HTTPStatus = HTTPStatus.OK,
               cors_origin: str = "") -> None:
-        data = json.dumps(value).encode()
+        data = json.dumps(localize(value, current_language())).encode()
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -2579,9 +2602,9 @@ def public_service_ports(port: int) -> tuple[int, int]:
         ui = int(os.environ.get("SASLIK_PUBLIC_UI_PORT", str(port)))
         psk = int(os.environ.get("SASLIK_PUBLIC_PSK_PORT", str(port + 1)))
     except ValueError as exc:
-        raise RuntimeError("Neplatný veřejný port Sasliku.") from exc
+        raise RuntimeError(tr('Invalid Saslik public port.')) from exc
     if not all(1 <= value <= 65535 for value in (ui, psk)):
-        raise RuntimeError("Neplatný veřejný port Sasliku.")
+        raise RuntimeError(tr('Invalid Saslik public port.'))
     return ui, psk
 
 
@@ -2592,8 +2615,8 @@ def serve(host: str = "127.0.0.1", port: int = 8765,
     except ValueError:
         loopback = host == "localhost"
     if not loopback:
-        print("VAROVÁNÍ: Saslik UI a laboratorní porty budou dostupné ze sítě.")
-        print("Používej pouze důvěryhodnou laboratorní síť nebo host firewall.")
+        print(tr('WARNING: Saslik UI and lab ports will be accessible from the network.'))
+        print(tr('Use only a trusted lab network or a host firewall.'))
     active_runner = runner or LabRunner()
     public_ui_port, public_psk_port = public_service_ports(port)
     active_runner.devel = devel
@@ -2655,7 +2678,7 @@ def serve(host: str = "127.0.0.1", port: int = 8765,
             server.skewer_audit(f"{client} PSK {action} guardian-error={detail}")
             # Privileged stderr may contain implementation details; expose a
             # stable error, never echo a credential-bearing request.
-            return {"ok": False, "error": "Tunnel operation unavailable"}
+            return {"ok": False, "error": tr('Tunnel operation unavailable')}
         with server.tunnel_targets_lock:
             if action == "tunnel-open":
                 server.tunnel_targets[client] = target.name
@@ -2683,24 +2706,24 @@ def serve(host: str = "127.0.0.1", port: int = 8765,
         raise
     maintenance_result = server.guardian_exchange("maintenance")
     if not maintenance_result.get("ok"):
-        print("Saslik log maintenance: privileged ownership repair failed",
+        print(tr('Saslik log maintenance: privileged ownership repair failed'),
               file=sys.stderr)
     active_runner.component_action = lambda action, component: server.guardian_request(
         f"component-{action.removesuffix('-component')}", component=component)
     url = f"https://{host}:{port}/"
-    print(f"Saslik hoří na {url}")
+    print(tr('Saslik is cooking at {p1}', p1=f'{url}'))
     if server.portal_configured:
-        print("Portal login: účet saslik je nakonfigurovaný.")
+        print(tr('Portal login: the saslik account is configured.'))
     else:
-        print(f"Portal login: první návštěva {url} nastaví heslo účtu saslik.")
+        print(tr('Portal login: the first visit to {p1} sets the saslik account password.', p1=f'{url}'))
     if devel:
-        print("Dev režim je zapnutý; UI může měnit zdrojové checkouty workspace.")
-    print("Ctrl-C ukončí Saslik.")
+        print(tr('Dev mode is enabled; the UI can modify workspace source checkouts.'))
+    print(tr('Ctrl-C stops Saslik.'))
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nSaslik zhasíná.")
+        print(tr('\nSaslik is shutting down.'))
     finally:
         server.server_close()
         if active_runner.spider.is_dir():
-            print("Guardian uklízí routing a workspace…")
+            print(tr('Guardian is cleaning up routing and workspace…'))

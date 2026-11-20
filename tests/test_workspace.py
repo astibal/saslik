@@ -320,7 +320,7 @@ class WorkspaceTests(unittest.TestCase):
             result = component_source_status(lab, "smithproxy")
         self.assertEqual("behind", result["state"])
         self.assertTrue(result["dirty"])
-        self.assertEqual("lokální změny · je dostupná novější verze", result["detail"])
+        self.assertEqual("local changes · a newer version is available", result["detail"])
 
     @patch("saslik.workspace.subprocess.run")
     def test_dirty_source_can_be_dropped_when_remote_fetch_fails(self, run):
@@ -334,7 +334,7 @@ class WorkspaceTests(unittest.TestCase):
             result = component_source_status(lab, "spider")
         self.assertEqual("error", result["state"])
         self.assertTrue(result["dirty"])
-        self.assertEqual("lokální změny · upstream nelze ověřit", result["detail"])
+        self.assertEqual("local changes · cannot verify upstream", result["detail"])
 
     @patch("saslik.workspace.subprocess.run")
     def test_git_is_noninteractive_and_uses_ssh_agent(self, run):
@@ -482,7 +482,7 @@ class WorkspaceTests(unittest.TestCase):
             subprocess.run(["git", "-C", str(upstream), "push", "-q"], check=True)
             (checkout / "tracked.txt").write_text("upstream version\n", encoding="utf-8")
 
-            with self.assertRaisesRegex(RuntimeError, "bezpečně zahodit"):
+            with self.assertRaisesRegex(RuntimeError, "safely discard"):
                 _sync_checkout(checkout, str(remote), "main")
 
             self.assertEqual("upstream version\n",

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import ctypes
 import os
@@ -197,7 +199,7 @@ class NginxGateway:
         executable = shutil.which("nginx")
         if executable is None:
             raise GatewayError(
-                "Chybí nginx. Nainstaluj systémový balík nginx a spusť Saslik znovu."
+                tr('nginx is missing. Install the nginx system package and restart Saslik.')
             )
         self.executable = executable
         self.host = host
@@ -246,11 +248,11 @@ class NginxGateway:
         ])
         time.sleep(0.08)
         if self.process.poll() is not None:
-            raise GatewayError("Nginx gateway se ihned ukončila.")
+            raise GatewayError(tr('Nginx gateway exited immediately.'))
 
     def reload(self) -> None:
         if self.process is None or self.process.poll() is not None:
-            raise GatewayError("Nginx gateway neběží.")
+            raise GatewayError(tr('Nginx gateway is not running.'))
         self._write_config()
         reloaded = subprocess.run(self._command("-s", "reload"), capture_output=True, text=True)
         if reloaded.returncode:

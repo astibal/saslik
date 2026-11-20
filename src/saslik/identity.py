@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import os
 import io
 import re
@@ -41,23 +43,23 @@ def identity_root(lab: Path, identity: str, fallback: str = "default") -> Path:
     if identity == active_name(lab, fallback):
         return lab / "state"
     if not identity or Path(identity).name != identity:
-        raise RuntimeError("Neplatné jméno identity.")
+        raise RuntimeError(tr('Invalid identity name.'))
     path = lab / "state/identities" / identity
     if not path.is_dir() or not all((path / name).exists() for name in REQUIRED):
-        raise RuntimeError(f"Identita neexistuje: {identity}")
+        raise RuntimeError(tr('Identity does not exist: {p1}', p1=f'{identity}'))
     return path
 
 
 def rename_workspace(lab: Path, old_name: str, new_name: str,
                      fallback: str = "default") -> None:
     if not IDENTITY_RE.fullmatch(new_name):
-        raise RuntimeError("Jméno workspace smí obsahovat písmena, čísla, tečku, _ a -.")
+        raise RuntimeError(tr('Workspace names may contain letters, numbers, dots, _ and -.'))
     if old_name == new_name:
         return
     state = lab / "state"
     archive_root = state / "identities"
     if new_name == active_name(lab, fallback) or (archive_root / new_name).exists():
-        raise RuntimeError(f"Workspace už existuje: {new_name}")
+        raise RuntimeError(tr('Workspace already exists: {p1}', p1=f'{new_name}'))
     if old_name == active_name(lab, fallback):
         (state / "identity-name").write_text(new_name + "\n", encoding="utf-8")
         return
@@ -67,11 +69,11 @@ def rename_workspace(lab: Path, old_name: str, new_name: str,
 
 def import_bundle(lab: Path, name: str, payload: bytes, fallback: str = "default") -> Path:
     if not IDENTITY_RE.fullmatch(name):
-        raise RuntimeError("Jméno identity smí obsahovat písmena, čísla, tečku, _ a -.")
+        raise RuntimeError(tr('Identity names may contain letters, numbers, dots, _ and -.'))
     archive_root = lab / "state/identities"
     target = archive_root / name
     if target.exists() or name == active_name(lab, fallback):
-        raise RuntimeError(f"Identita už existuje: {name}")
+        raise RuntimeError(tr('Identity already exists: {p1}', p1=f'{name}'))
     archive_root.mkdir(parents=True, exist_ok=True)
     work = archive_root / f".import-{os.getpid()}-{secrets.token_hex(4)}"
     work.mkdir(mode=0o700)
@@ -79,7 +81,7 @@ def import_bundle(lab: Path, name: str, payload: bytes, fallback: str = "default
         with zipfile.ZipFile(io.BytesIO(payload)) as bundle:
             files = [item for item in bundle.infolist() if not item.is_dir()]
             if sum(item.file_size for item in files) > 16 * 1024 * 1024:
-                raise RuntimeError("Rozbalená identita je příliš velká.")
+                raise RuntimeError(tr('The extracted identity is too large.'))
             allowed = {"smithproxy.cfg", "state.env"}
             for item in files:
                 if item.filename in allowed:
@@ -87,13 +89,13 @@ def import_bundle(lab: Path, name: str, payload: bytes, fallback: str = "default
                 elif item.filename.startswith("certs/") and Path(item.filename).name == item.filename[6:]:
                     destination = work / "certs-default" / Path(item.filename).name
                 else:
-                    raise RuntimeError(f"Neočekávaný soubor v identitě: {item.filename}")
+                    raise RuntimeError(tr('Unexpected file in identity: {p1}', p1=f'{item.filename}'))
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(bundle.read(item))
         for required in (work / "smithproxy.cfg", work / "state.env",
                          work / "certs-default/ca-cert.pem", work / "certs-default/ca-key.pem"):
             if not required.is_file():
-                raise RuntimeError(f"Bundle neobsahuje {required.name}.")
+                raise RuntimeError(tr('Bundle does not contain {p1}.', p1=f'{required.name}'))
         cert_public = subprocess.run(
             ["openssl", "x509", "-in", str(work / "certs-default/ca-cert.pem"),
              "-pubkey", "-noout"], check=True, stdout=subprocess.PIPE,
@@ -103,14 +105,14 @@ def import_bundle(lab: Path, name: str, payload: bytes, fallback: str = "default
              "-pubout"], check=True, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL).stdout
         if cert_public != key_public:
-            raise RuntimeError("CA certifikát a privátní klíč importované identity k sobě nepatří.")
+            raise RuntimeError(tr("The imported identity's CA certificate and private key do not match."))
         (work / "state.env").chmod(0o600)
         for key in (work / "certs-default").glob("*-key.pem"):
             key.chmod(0o600)
         work.rename(target)
         return target
     except (zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
-        raise RuntimeError("Soubor není platný Saslik identity bundle.") from exc
+        raise RuntimeError(tr('The file is not a valid Saslik identity bundle.')) from exc
     finally:
         if work.exists():
             shutil.rmtree(work)
@@ -141,7 +143,7 @@ def activate(lab: Path, identity: str, fallback: str = "default") -> None:
         (state / "identity-name").write_text(identity + "\n", encoding="utf-8")
     except Exception:
         # Leave a recoverable archive instead of deleting either identity.
-        raise RuntimeError("Přepnutí identity nebylo dokončeno; identity zůstaly v archivu.")
+        raise RuntimeError(tr('Identity switch did not finish; identities remain in the archive.'))
 
 
 def _openssl(*args: str) -> None:
@@ -158,7 +160,7 @@ def rotate(lab: Path, fallback: str = "default") -> Path:
     certs = state / "certs/default"
     for required in (config, state_env, certs / "ca-cert.pem", certs / "ca-key.pem"):
         if not required.exists():
-            raise RuntimeError(f"Identitu nelze otočit, chybí {required}.")
+            raise RuntimeError(tr('Cannot rotate identity; {p1} is missing.', p1=f'{required}'))
 
     values: dict[str, str] = {}
     env_lines = state_env.read_text(encoding="utf-8").splitlines()
@@ -168,19 +170,19 @@ def rotate(lab: Path, fallback: str = "default") -> Path:
             values[key] = value
     old_api_key = values.get("SMITHPROXY_API_KEY", "")
     if not old_api_key:
-        raise RuntimeError("state.env neobsahuje Smithproxy API key.")
+        raise RuntimeError(tr('state.env contains no Smithproxy API key.'))
     new_api_key = secrets.token_hex(24)
     new_spider_token = secrets.token_hex(24)
 
     config_text = config.read_text(encoding="utf-8")
     quoted_old_key = f'"{old_api_key}"'
     if config_text.count(quoted_old_key) != 1:
-        raise RuntimeError("Aktuální API key nebyl v konfiguraci nalezen právě jednou.")
+        raise RuntimeError(tr('The current API key was not found exactly once in the configuration.'))
     new_config = config_text.replace(quoted_old_key, f'"{new_api_key}"', 1)
 
     work = state / f".identity-{os.getpid()}"
     if work.exists():
-        raise RuntimeError(f"Dočasný adresář už existuje: {work}")
+        raise RuntimeError(tr('Temporary directory already exists: {p1}', p1=f'{work}'))
     work.mkdir(mode=0o700)
     try:
         # "New identity" rotates credentials and the leaf certificate.  The
@@ -234,7 +236,7 @@ def rotate(lab: Path, fallback: str = "default") -> Path:
         state_env.write_text("\n".join(updated_env) + "\n", encoding="utf-8")
         state_env.chmod(0o600)
         (state / "identity-name").write_text(f"workspace-{stamp}\n", encoding="utf-8")
-        print(f"Nová identita vytvořena. Předchozí je archivována v {archive}")
+        print(tr('New identity created. The previous identity is archived in {p1}', p1=f'{archive}'))
         return archive
     finally:
         if work.exists():
@@ -255,17 +257,17 @@ def main(argv: list[str] | None = None) -> int:
             rotate(args.lab, args.fallback)
         elif args.action == "rename":
             if not args.identity or not args.new_name:
-                raise RuntimeError("Přejmenování vyžaduje staré a nové jméno workspace.")
+                raise RuntimeError(tr('Renaming requires the old and new workspace names.'))
             rename_workspace(args.lab, args.identity, args.new_name, args.fallback)
         elif args.action == "import":
             if not args.identity:
-                raise RuntimeError("Import vyžaduje jméno identity.")
+                raise RuntimeError(tr('Import requires an identity name.'))
             source = Path(os.environ.get("SASLIK_IDENTITY_BUNDLE", ""))
             if not source.is_file():
-                raise RuntimeError("Chybí soubor identity bundle.")
+                raise RuntimeError(tr('Identity bundle file is missing.'))
             import_bundle(args.lab, args.identity, source.read_bytes(), args.fallback)
         elif not args.identity:
-            raise RuntimeError("Chybí identita k aktivaci.")
+            raise RuntimeError(tr('No identity selected for activation.'))
         else:
             activate(args.lab, args.identity, args.fallback)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:

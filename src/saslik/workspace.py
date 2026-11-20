@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import os
 import secrets
@@ -58,22 +60,22 @@ def _ca_template_path(lab: Path) -> Path:
 
 def validate_ca_template(value: dict) -> dict:
     if not isinstance(value, dict):
-        raise ValueError("CA šablona musí být objekt.")
+        raise ValueError(tr('CA template must be an object.'))
     common_name = str(value.get("common_name", "")).strip()
     organization = str(value.get("organization", "")).strip()
     country = str(value.get("country", "")).strip().upper()
     try:
         validity_days = int(value.get("validity_days", 0))
     except (TypeError, ValueError) as exc:
-        raise ValueError("Platnost CA musí být počet dní.") from exc
+        raise ValueError(tr('CA validity must be a number of days.')) from exc
     if not common_name or len(common_name) > 128 or any(ord(char) < 32 for char in common_name):
-        raise ValueError("Common Name musí mít 1 až 128 znaků.")
+        raise ValueError(tr('Common Name must contain 1 to 128 characters.'))
     if len(organization) > 128 or any(ord(char) < 32 for char in organization):
-        raise ValueError("Organization může mít nejvýše 128 znaků.")
+        raise ValueError(tr('Organization must contain at most 128 characters.'))
     if country and not re.fullmatch(r"[A-Z]{2}", country):
-        raise ValueError("Country musí být dvoupísmenný ISO kód.")
+        raise ValueError(tr('Country must be a two-letter ISO code.'))
     if not 30 <= validity_days <= 10950:
-        raise ValueError("Platnost CA musí být 30 až 10950 dní.")
+        raise ValueError(tr('CA validity must be 30 to 10950 days.'))
     return {"common_name": common_name, "organization": organization,
             "country": country, "validity_days": validity_days}
 
@@ -135,7 +137,7 @@ def smithproxy_gui_cmake_options() -> list[str]:
                  if value and Path(value).is_file() and _node_major(Path(value)) >= 22), None)
     if node is None:
         raise RuntimeError(
-            "Smithproxy GUI vyžaduje Node.js 22+. Nastav SASLIK_NODE_EXECUTABLE.")
+            tr('Smithproxy GUI requires Node.js 22+. Set SASLIK_NODE_EXECUTABLE.'))
 
     pnpm_candidates = [
         os.environ.get("SASLIK_PNPM_EXECUTABLE", ""),
@@ -149,7 +151,7 @@ def smithproxy_gui_cmake_options() -> list[str]:
                  if value and Path(value).is_file() and os.access(value, os.X_OK)), None)
     if pnpm is None:
         raise RuntimeError(
-            "Smithproxy GUI vyžaduje pnpm. Nastav SASLIK_PNPM_EXECUTABLE.")
+            tr('Smithproxy GUI requires pnpm. Set SASLIK_PNPM_EXECUTABLE.'))
     return [f"-DNODE_EXECUTABLE={node}", f"-DPNPM_EXECUTABLE={pnpm}"]
 
 
@@ -166,11 +168,11 @@ def component_source_status(lab: Path, component: str) -> dict[str, object]:
     background UI check cannot disturb an update already running in the lab.
     """
     if component not in COMPONENT_SOURCES:
-        raise ValueError(f"Neznámá komponenta: {component}")
+        raise ValueError(tr('Unknown component: {p1}', p1=f'{component}'))
     checkout, ref_setting = COMPONENT_SOURCES[component]
     path = lab.resolve() / "src" / checkout
     if not (path / ".git").exists():
-        return {"state": "missing", "detail": "zdroj ještě není stažený"}
+        return {"state": "missing", "detail": tr('source has not been downloaded yet')}
     read_environment = os.environ.copy()
     read_environment["GIT_OPTIONAL_LOCKS"] = "0"
     dirty = bool(subprocess.run(
@@ -194,8 +196,8 @@ def component_source_status(lab: Path, component: str) -> dict[str, object]:
         # Local cleanup must remain available even when a private remote is
         # temporarily unreachable or the SSH agent has no suitable key.
         return {"state": "error", "dirty": dirty,
-                "detail": ("lokální změny · upstream nelze ověřit" if dirty
-                           else "upstream nelze ověřit")}
+                "detail": (tr('local changes · cannot verify upstream') if dirty
+                           else tr('cannot verify upstream'))}
     head = subprocess.run(
         ["git", "-C", str(path), "rev-parse", "HEAD"], check=True,
         text=True, stdout=subprocess.PIPE, timeout=5,
@@ -205,25 +207,25 @@ def component_source_status(lab: Path, component: str) -> dict[str, object]:
         text=True, stdout=subprocess.PIPE, timeout=5,
     ).stdout.strip()
     if head == remote:
-        state, detail = "current", "upstream aktuální"
+        state, detail = "current", tr('upstream is up to date')
         return {"state": state, "dirty": dirty,
-                "detail": f"lokální změny · {detail}" if dirty else "aktuální"}
+                "detail": tr('local changes · {p1}', p1=f'{detail}') if dirty else tr('up to date')}
     behind = subprocess.run(
         ["git", "-C", str(path), "merge-base", "--is-ancestor", "HEAD", tracking],
         timeout=5,
     ).returncode == 0
     if behind:
-        detail = "je dostupná novější verze"
+        detail = tr('a newer version is available')
         return {"state": "behind", "dirty": dirty,
-                "detail": f"lokální změny · {detail}" if dirty else detail}
+                "detail": tr('local changes · {p1}', p1=f'{detail}') if dirty else detail}
     ahead = subprocess.run(
         ["git", "-C", str(path), "merge-base", "--is-ancestor", tracking, "HEAD"],
         timeout=5,
     ).returncode == 0
     state = "ahead" if ahead else "diverged"
-    detail = "lokálně napřed" if ahead else "větev se rozešla"
+    detail = tr('locally ahead') if ahead else tr('branch has diverged')
     return {"state": state, "dirty": dirty,
-            "detail": f"lokální změny · {detail}" if dirty else detail}
+            "detail": tr('local changes · {p1}', p1=f'{detail}') if dirty else detail}
 
 
 def source_changes(lab: Path) -> list[str]:
@@ -235,7 +237,7 @@ def source_changes(lab: Path) -> list[str]:
         if not path.exists():
             continue
         if not (path / ".git").exists():
-            raise RuntimeError(f"Saslik odmítá kontrolovat cizí adresář {path}.")
+            raise RuntimeError(tr('Saslik refuses to inspect an unrelated directory {p1}.', p1=f'{path}'))
         status = subprocess.run(
             ["git", "-C", str(path), "status", "--porcelain"],
             check=True, text=True, stdout=subprocess.PIPE,
@@ -252,7 +254,7 @@ def discard_source_changes(lab: Path, component: str | None = None) -> list[str]
     changed = source_changes(lab)
     if component is not None:
         if component not in COMPONENT_SOURCES:
-            raise ValueError(f"Neznámá komponenta: {component}")
+            raise ValueError(tr('Unknown component: {p1}', p1=f'{component}'))
         checkout = COMPONENT_SOURCES[component][0]
         changed = [name for name in changed if name == checkout]
     for name in changed:
@@ -363,7 +365,7 @@ def _remove_abandoned_index_lock(command: list[str]) -> None:
         lock.unlink()
     except FileNotFoundError:
         return
-    print(f"Odstraňuji osiřelý Git lock po přerušené aktualizaci: {lock}")
+    print(tr('Removing orphaned Git lock after an interrupted update: {p1}', p1=f'{lock}'))
 
 
 def _run(command: list[str], *, quiet: bool = False) -> None:
@@ -388,7 +390,7 @@ def _sync_checkout(path: Path, repository: str, ref: str,
               repository, str(path)])
         return
     if not (path / ".git").is_dir():
-        raise RuntimeError(f"Saslik odmítá přepsat cizí adresář {path}.")
+        raise RuntimeError(tr('Saslik refuses to overwrite an unrelated directory {p1}.', p1=f'{path}'))
     changed = subprocess.run(
         ["git", "-C", str(path), "status", "--porcelain"],
         check=True, text=True, stdout=subprocess.PIPE,
@@ -401,11 +403,9 @@ def _sync_checkout(path: Path, repository: str, ref: str,
         ).stdout.strip()
         if branch != ref:
             raise RuntimeError(
-                f"Zdrojový strom {path} má lokální změny na větvi "
-                f"{branch or '(detached HEAD)'}, ale workspace používá {ref}. "
-                "Změny můžeš zahodit v kartě Logy nebo přepnout nastavenou větev."
+                tr('Source tree {p1} has local changes on branch {p3}, but the workspace uses {p5}. Discard changes in the Logs tab or change the configured branch.', p1=f'{path}', p3=f"{branch or '(detached HEAD)'}", p5=f'{ref}')
             )
-        print(f"Dirty strom na stejné větvi {ref}; zkouším aktualizaci přes --ff-only: {path}")
+        print(tr('Dirty tree on the same branch {p1}; attempting update with --ff-only: {p3}', p1=f'{ref}', p3=f'{path}'))
         _run(["git", "-C", str(path), "remote", "set-url", "origin", repository])
         _run(["git", "-C", str(path), "fetch", "origin", ref])
         try:
@@ -419,22 +419,19 @@ def _sync_checkout(path: Path, repository: str, ref: str,
             hint = ""
             if worktree_diff:
                 print(
-                    f"Takto se tvůj lokální source v {path} liší od origin/{ref}:\n"
-                    f"{worktree_diff}",
+                    tr('This is how your local source in {p1} differs from origin/{p3}:\n{p5}', p1=f'{path}', p3=f'{ref}', p5=f'{worktree_diff}'),
                     file=sys.stderr,
                 )
             else:
                 hint = (
-                    f" Lokální pracovní strom už přesně obsahuje kód z origin/{ref}; "
-                    "lokální změny lze bezpečně zahodit a aktualizaci zopakovat."
+                    tr(' The local working tree already contains exactly the code from origin/{p1}; you can safely discard local changes and retry the update.', p1=f'{ref}')
                 )
             raise RuntimeError(
-                f"Lokální změny v {path} nelze čistě spojit s origin/{ref}; "
-                f"pracovní strom zůstal zachovaný.{hint}"
+                tr('Cannot cleanly merge local changes in {p1} with origin/{p3}; the working tree was preserved.{p5}', p1=f'{path}', p3=f'{ref}', p5=f'{hint}')
             ) from exc
         _run(["git", "-C", str(path), "submodule", "update", "--init", "--recursive"])
-        message = "Zachovávám přenesené" if preserve_dirty else "Zachovávám"
-        print(f"{message} lokální změny po aktualizaci {ref}: {path}")
+        message = tr('Preserving transferred') if preserve_dirty else tr('Preserving')
+        print(tr('{p0} local changes after updating {p2}: {p4}', p0=f'{message}', p2=f'{ref}', p4=f'{path}'))
         return
     # Managed checkouts follow the configured repository.  This also migrates
     # older HTTPS viewer checkouts to SSH without deleting local objects.
@@ -451,7 +448,7 @@ def _ensure_checkout(path: Path, repository: str) -> None:
         _run(["git", "clone", "--branch", "main", "--recurse-submodules",
               repository, str(path)])
     if not (path / ".git").is_dir():
-        raise RuntimeError(f"Saslik odmítá použít cizí adresář {path}.")
+        raise RuntimeError(tr('Saslik refuses to use an unrelated directory {p1}.', p1=f'{path}'))
 
 
 def sync(lab: Path, smithproxy_ref: str, *, devel: bool = False) -> None:
@@ -526,13 +523,13 @@ def sync_component(lab: Path, component: str, smithproxy_ref: str = "master",
                    str(setting_value(lab, "ref_keyway"))),
     }
     if component not in values:
-        raise ValueError(f"Neznámá komponenta: {component}")
+        raise ValueError(tr('Unknown component: {p1}', p1=f'{component}'))
     if component == "lored" and not devel:
-        raise ValueError("Lored je dostupný pouze s --devel.")
+        raise ValueError(tr('Lored is only available with --devel.'))
     checkout, environment, ref = values[component]
     repository = os.environ.get(environment, REPOSITORIES[checkout])
     if not repository:
-        print(f"Komponenta {component}: Git repository zatím není nastavené, přeskakuji sync.")
+        print(tr('Component {p1}: Git repository is not configured yet; skipping sync.', p1=f'{component}'))
         return
     _sync_checkout(sources / checkout, repository, ref, checkout in preserved)
     _refresh_preserved_dirty_sources(lab, preserved)
@@ -562,7 +559,7 @@ def install_viewer(lab: Path) -> None:
     viewer_source = lab / "src/capera"
     viewer_venv = lab / "runtime/capera-venv"
     if not (viewer_source / "pyproject.toml").is_file():
-        raise RuntimeError("Capera nemá instalovatelný pyproject.toml.")
+        raise RuntimeError(tr('Capera has no installable pyproject.toml.'))
     if not (viewer_venv / "bin/python").is_file():
         _run([sys.executable, "-m", "venv", str(viewer_venv)])
     _run([str(viewer_venv / "bin/python"), "-m", "pip", "install", "--upgrade",
@@ -592,7 +589,7 @@ def _prepare_cmake_build(source: Path, destination: Path) -> None:
     cached_source = next((line.removeprefix(prefix) for line in lines
                           if line.startswith(prefix)), "")
     if cached_source and Path(cached_source) != source.resolve():
-        print(f"CMake: workspace se přestěhoval, obnovuji {destination}.")
+        print(tr('CMake: workspace has moved; regenerating {p1}.', p1=f'{destination}'))
         shutil.rmtree(destination)
 
 
@@ -638,7 +635,7 @@ def _publish_tuntom(lab: Path) -> None:
     """Publish only complete builds; existing tunnel processes keep their inode."""
     source = lab / "build/tuntom/tuntom"
     if not source.is_file() or not os.access(source, os.X_OK):
-        raise RuntimeError("Tuntom build nevytvořil spustitelnou binárku.")
+        raise RuntimeError(tr('Tuntom build did not produce an executable binary.'))
     destination = lab / "runtime/tuntom"
     destination.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".tuntom-", dir=destination)
@@ -672,12 +669,12 @@ def build_component(lab: Path, component: str, *, devel: bool = False) -> None:
                    ["-DBUILD_TESTING=OFF"], "smithproxy-keyway"),
     }
     if component not in projects:
-        raise ValueError(f"Neznámá komponenta: {component}")
+        raise ValueError(tr('Unknown component: {p1}', p1=f'{component}'))
     if component == "lored" and not devel:
-        raise ValueError("Lored je dostupný pouze s --devel.")
+        raise ValueError(tr('Lored is only available with --devel.'))
     source, destination, options, target = projects[component]
     if component == "smithproxy-gui" and not (source / "CMakeLists.txt").is_file():
-        print("Komponenta smithproxy-gui: zdroj zatím není připojený, přeskakuji build.")
+        print(tr('Component smithproxy-gui: source is not connected yet; skipping build.'))
         return
     options = _project_options(source, options)
     build_type = "Debug" if setting_value(lab, "debug_build") is True else "Release"
@@ -704,7 +701,7 @@ def save_binary_bundle(lab: Path, destination: Path) -> None:
     }
     for source in required.values():
         if not source.exists():
-            raise RuntimeError(f"Binary bundle nelze vytvořit, chybí {source}.")
+            raise RuntimeError(tr('Cannot create binary bundle; {p1} is missing.', p1=f'{source}'))
     manifest = {
         "format": 1,
         "machine": platform.machine(),
@@ -731,26 +728,26 @@ def load_binary_bundle(lab: Path, source: Path) -> dict[str, object]:
                            "build/sift/", "runtime/frontend/")
                 for member in members:
                     if member.issym() or member.islnk() or member.name.startswith("/") or ".." in Path(member.name).parts:
-                        raise RuntimeError("Binary bundle obsahuje nebezpečnou cestu.")
+                        raise RuntimeError(tr('Binary bundle contains an unsafe path.'))
                     if member.name != "manifest.json" and not any(
                             member.name == prefix.rstrip("/") or member.name.startswith(prefix)
                             for prefix in allowed[1:]):
-                        raise RuntimeError(f"Neočekávaný soubor v binary bundle: {member.name}")
+                        raise RuntimeError(tr('Unexpected file in binary bundle: {p1}', p1=f'{member.name}'))
                 bundle.extractall(staging)
         except tarfile.TarError as exc:
-            raise RuntimeError("Soubor není platný Saslik binary bundle.") from exc
+            raise RuntimeError(tr('The file is not a valid Saslik binary bundle.')) from exc
         manifest_path = staging / "manifest.json"
         if not manifest_path.is_file():
-            raise RuntimeError("Binary bundle nemá manifest.")
+            raise RuntimeError(tr('Binary bundle has no manifest.'))
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest.get("format") != 1 or manifest.get("machine") != platform.machine():
-            raise RuntimeError(f"Binary bundle není určený pro {platform.machine()}.")
+            raise RuntimeError(tr('Binary bundle is not intended for {p1}.', p1=f'{platform.machine()}'))
         for required in (staging / "build/smithproxy/smithproxy",
                          staging / "build/spider/smithproxy-spider",
                          staging / "build/sift/siftd",
                          staging / "runtime/frontend"):
             if not required.exists():
-                raise RuntimeError(f"Binary bundle je neúplný, chybí {required.name}.")
+                raise RuntimeError(tr('Binary bundle is incomplete; {p1} is missing.', p1=f'{required.name}'))
         build = lab / "build"
         build.mkdir(parents=True, exist_ok=True)
         for name in ("smithproxy", "spider", "sift"):
@@ -775,7 +772,7 @@ def _openssl(*arguments: str) -> None:
 
 def _validate_ca_pair(certificate: Path, key: Path) -> None:
     if not certificate.is_file() or not key.is_file():
-        raise RuntimeError("Vybraný CA certifikát nebo klíč neexistuje.")
+        raise RuntimeError(tr('Selected CA certificate or key does not exist.'))
     cert_public = subprocess.run(
         ["openssl", "x509", "-in", str(certificate), "-pubkey", "-noout"],
         check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -785,14 +782,14 @@ def _validate_ca_pair(certificate: Path, key: Path) -> None:
         check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ).stdout
     if cert_public != key_public:
-        raise RuntimeError("CA certifikát a privátní klíč k sobě nepatří.")
+        raise RuntimeError(tr('CA certificate and private key do not match.'))
 
 
 def ca_details(lab: Path) -> dict:
     """Return public metadata and an actionable expiry state for a workspace CA."""
     certificate = lab / "state/certs/default/ca-cert.pem"
     if not certificate.is_file():
-        return {"available": False, "state": "missing", "detail": "CA zatím neexistuje."}
+        return {"available": False, "state": "missing", "detail": tr('CA does not exist yet.')}
     output = subprocess.run(
         ["openssl", "x509", "-in", str(certificate), "-noout", "-subject",
          "-fingerprint", "-sha256", "-startdate", "-enddate", "-nameopt", "RFC2253"],
@@ -901,7 +898,7 @@ def ensure_runtime_server_certificate(lab: Path, instance: str) -> bool:
     ca_key = certs / "ca-key.pem"
     for required in (ca_certificate, ca_key):
         if not required.is_file():
-            raise RuntimeError(f"Serverový certifikát nelze obnovit, chybí {required}.")
+            raise RuntimeError(tr('Cannot renew server certificate; {p1} is missing.', p1=f'{required}'))
 
     addresses = (runtime.namespace_address, runtime.host_address)
     server_current = certificate.is_file() and key.is_file() and all(
@@ -979,11 +976,11 @@ def initialize_state(lab: Path, template: str = "spider-sift", *,
     existing = (config is not None, certs.exists(), env.exists())
     if any(existing):
         if not all(existing):
-            raise RuntimeError("Neúplný persistentní stav; config, CA a state.env musí existovat spolu.")
+            raise RuntimeError(tr('Incomplete persistent state; config, CA and state.env must exist together.'))
         return False
     config = state / "smithproxy.cfg"
     if (ca_cert is None) != (ca_key is None):
-        raise RuntimeError("Existující CA vyžaduje certifikát i privátní klíč.")
+        raise RuntimeError(tr('An existing CA requires both a certificate and a private key.'))
     if ca_cert is not None and ca_key is not None:
         _validate_ca_pair(ca_cert, ca_key)
     state.mkdir(parents=True, exist_ok=True)
@@ -1065,7 +1062,7 @@ def _create_config(lab: Path, api_key: str) -> None:
     }
     for old, new in replacements.items():
         if old not in text:
-            raise RuntimeError(f"Výchozí Smithproxy config neobsahuje očekávanou hodnotu: {old}")
+            raise RuntimeError(tr('Default Smithproxy config does not contain the expected value: {p1}', p1=f'{old}'))
         text = text.replace(old, new, 1)
     settings = f'''settings = {{
     accept_api = TRUE;
@@ -1090,7 +1087,7 @@ def _create_config(lab: Path, api_key: str) -> None:
     }};
 '''
     if "settings = {" not in text:
-        raise RuntimeError("Výchozí Smithproxy config nemá settings blok.")
+        raise RuntimeError(tr('Default Smithproxy config has no settings block.'))
     (state / "smithproxy.cfg").write_text(text.replace("settings = {", settings, 1),
                                            encoding="utf-8")
 
@@ -1123,27 +1120,27 @@ def main(argv: list[str] | None = None) -> int:
             install_viewer(args.lab)
         elif args.action == "component-sync":
             if not args.component:
-                raise RuntimeError("Chybí --component.")
+                raise RuntimeError(tr('Missing --component.'))
             sync_component(args.lab, args.component, args.ref, devel=args.devel)
         elif args.action == "component-build":
             if not args.component:
-                raise RuntimeError("Chybí --component.")
+                raise RuntimeError(tr('Missing --component.'))
             build_component(args.lab, args.component, devel=args.devel)
         elif args.action == "init":
             created = initialize_state(args.lab, args.template, instance=args.instance,
                                        ca_cert=args.ca_cert, ca_key=args.ca_key)
             renewed = ensure_runtime_server_certificate(args.lab, args.instance)
-            print("Nový persistentní config a CA vytvořeny." if created
-                  else "Persistentní config a CA zachovány beze změny.")
+            print(tr('New persistent config and CA created.') if created
+                  else tr('Persistent config and CA preserved unchanged.'))
             if renewed:
-                print("Serverové certifikáty obnoveny pro aktuální Network Plan.")
+                print(tr('Server certificates renewed for the current Network Plan.'))
         elif args.action == "bundle-clear":
             (args.lab / "state/binary-bundle.json").unlink(missing_ok=True)
         elif args.action == "discard-changes":
             changed = discard_source_changes(args.lab, args.component)
-            print("Zahozeny lokální změny: " + (", ".join(changed) if changed else "žádné"))
+            print(tr('Discarded local changes: ') + (", ".join(changed) if changed else tr('none')))
         elif not args.bundle:
-            raise RuntimeError("Chybí cesta k binary bundle.")
+            raise RuntimeError(tr('Binary bundle path is missing.'))
         elif args.action == "bundle-save":
             save_binary_bundle(args.lab, args.bundle)
         else:

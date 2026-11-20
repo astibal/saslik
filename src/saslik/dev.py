@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import json
 import os
 import re
@@ -48,15 +50,15 @@ def normalize_text_patch(patch: str) -> str:
 
 def project_root(lab: Path, project: str) -> Path:
     if project not in PROJECTS:
-        raise ValueError(f"Neznámý projekt: {project}")
+        raise ValueError(tr('Unknown project: {p1}', p1=f'{project}'))
     lab_root = lab.resolve()
     root = (lab_root / PROJECTS[project]).resolve()
     try:
         root.relative_to(lab_root)
     except ValueError as exc:
-        raise RuntimeError("Zdrojový checkout vede mimo workspace.") from exc
+        raise RuntimeError(tr('Source checkout points outside the workspace.')) from exc
     if not (root / ".git").exists():
-        raise RuntimeError(f"Zdrojový checkout projektu {project} neexistuje.")
+        raise RuntimeError(tr('Source checkout for project {p1} does not exist.', p1=f'{project}'))
     return root
 
 
@@ -64,11 +66,11 @@ def _validated_patch(patch: str) -> str:
     patch = normalize_text_patch(patch)
     payload = patch.encode("utf-8")
     if not payload.strip():
-        raise ValueError("Patch je prázdný.")
+        raise ValueError(tr('Patch is empty.'))
     if len(payload) > MAX_PATCH_BYTES:
-        raise ValueError("Patch je větší než 1 MiB.")
+        raise ValueError(tr('Patch exceeds 1 MiB.'))
     if b"\0" in payload:
-        raise ValueError("Patch obsahuje neplatná binární data.")
+        raise ValueError(tr('Patch contains invalid binary data.'))
     _validate_hunks(patch)
     return patch
 
@@ -94,7 +96,7 @@ def _validate_hunks(patch: str) -> None:
                 continue
             if not line or line[0] not in " +-":
                 raise ValueError(
-                    f"Neplatný diff řádek {index + 1}: chybí prefix mezera, + nebo -.")
+                    tr('Invalid diff line {p1}: missing space, + or - prefix.', p1=f'{index + 1}'))
             if line[0] != "+":
                 old_count += 1
             if line[0] != "-":
@@ -102,9 +104,7 @@ def _validate_hunks(patch: str) -> None:
             index += 1
         if old_count != expected_old or new_count != expected_new:
             raise ValueError(
-                f"Neúplný hunk na řádku {header_line}: hlavička očekává "
-                f"{expected_old}/{expected_new} řádků, patch obsahuje "
-                f"{old_count}/{new_count}.")
+                tr('Incomplete hunk at line {p1}: header expects {p3}/{p5} lines, patch contains {p7}/{p9}.', p1=f'{header_line}', p3=f'{expected_old}', p5=f'{expected_new}', p7=f'{old_count}', p9=f'{new_count}'))
 
 
 def _git_apply(root: Path, patch: str, *, reverse: bool = False,
@@ -120,9 +120,9 @@ def _git_apply(root: Path, patch: str, *, reverse: bool = False,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
         )
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("Kontrola patche překročila časový limit.") from exc
+        raise RuntimeError(tr('Patch validation timed out.')) from exc
     if checked.returncode:
-        raise RuntimeError(checked.stderr.strip() or "Patch neprošel bezpečnostní kontrolou.")
+        raise RuntimeError(checked.stderr.strip() or tr('Patch failed the safety check.'))
     if check_only:
         return
     try:
@@ -131,9 +131,9 @@ def _git_apply(root: Path, patch: str, *, reverse: bool = False,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20,
         )
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("Aplikace patche překročila časový limit.") from exc
+        raise RuntimeError(tr('Patch application timed out.')) from exc
     if applied.returncode:
-        raise RuntimeError(applied.stderr.strip() or "Patch se nepodařilo aplikovat.")
+        raise RuntimeError(applied.stderr.strip() or tr('Failed to apply patch.'))
 
 
 def apply_text_patch(lab: Path, project: str, patch: str) -> None:
@@ -178,7 +178,7 @@ def apply_named_patch(lab: Path, project: str, patch: str, name: str = "") -> di
     patch = _validated_patch(patch)
     name = name.strip()
     if len(name) > 120 or any(ord(character) < 32 for character in name):
-        raise ValueError("Název patche není platný.")
+        raise ValueError(tr('Invalid patch name.'))
     with _PATCH_LOCK:
         _git_apply(project_root(lab, project), patch)
         created = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -201,7 +201,7 @@ def remember_applied_patch(lab: Path, project: str, patch: str,
     patch = _validated_patch(patch)
     name = name.strip()
     if len(name) > 120 or any(ord(character) < 32 for character in name):
-        raise ValueError("Název patche není platný.")
+        raise ValueError(tr('Invalid patch name.'))
     with _PATCH_LOCK:
         _git_apply(project_root(lab, project), patch, reverse=True, check_only=True)
         created = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -224,9 +224,9 @@ def revert_patch(lab: Path, patch_id: str) -> dict[str, str]:
         records = _load_records(lab)
         record = next((item for item in records if item.get("id") == patch_id), None)
         if not record or not patch_id.isalnum():
-            raise ValueError("Patch v historii neexistuje.")
+            raise ValueError(tr('Patch does not exist in history.'))
         if record.get("state") != "applied":
-            raise ValueError("Patch už byl vrácený.")
+            raise ValueError(tr('Patch has already been reverted.'))
         patch = (_store_root(lab) / f"{patch_id}.patch").read_text(encoding="utf-8")
         _git_apply(project_root(lab, record["project"]), patch, reverse=True)
         record["state"] = "reverted"
@@ -240,9 +240,9 @@ def reapply_patch(lab: Path, patch_id: str) -> dict[str, str]:
         records = _load_records(lab)
         record = next((item for item in records if item.get("id") == patch_id), None)
         if not record or not patch_id.isalnum():
-            raise ValueError("Patch v historii neexistuje.")
+            raise ValueError(tr('Patch does not exist in history.'))
         if record.get("state") != "reverted":
-            raise ValueError("Patch už je aplikovaný.")
+            raise ValueError(tr('Patch is already applied.'))
         patch = (_store_root(lab) / f"{patch_id}.patch").read_text(encoding="utf-8")
         _git_apply(project_root(lab, record["project"]), patch)
         record["state"] = "applied"

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr, localize_log, current_language
+
 import os
 import json
 import re
@@ -70,7 +72,7 @@ def ensure_friendly_data_link(root: Path | None = None) -> Path | None:
 def validate_ref(value: str) -> str:
     value = value.strip()
     if not REF_RE.fullmatch(value) or ".." in value:
-        raise ValueError("Branch/ref smí obsahovat jen písmena, čísla, tečky, lomítka, _ a -.")
+        raise ValueError(tr('Branch/ref may contain only letters, numbers, dots, slashes, _ and -.'))
     return value
 
 
@@ -122,7 +124,7 @@ class LabRunner:
 
     def select_instance(self, instance) -> None:
         if self.operation_running():
-            raise RuntimeError("Workspace nelze přepnout během probíhající operace.")
+            raise RuntimeError(tr('Cannot switch workspaces while an operation is in progress.'))
         with self._lock:
             self.instance = instance.name
             self.runtime = WorkspaceRuntime.for_instance(
@@ -136,7 +138,7 @@ class LabRunner:
 
     def snapshot(self) -> dict:
         with self._lock:
-            lines = list(self._job.lines)
+            lines = [localize_log(line, current_language()) for line in self._job.lines]
             previous_endpoints = dict(self._job.endpoints)
             result = {
                 "id": self._job.id,
@@ -230,17 +232,17 @@ class LabRunner:
     def start_job(self, action: str, branch: str = "master", template: str = "spider-sift",
                   ca_cert: str = "", ca_key: str = "", component: str = "") -> int:
         if action not in {"start", "stop", "reset", "fetch", "status", "update-component"}:
-            raise ValueError("Neznámá akce.")
+            raise ValueError(tr('Unknown action.'))
         if action == "update-component" and component not in {
                 "smithproxy", "spider", "sift", "lored", "pcap-viewer", "tuntom", "gretom",
                 "smithproxy-gui"}:
-            raise ValueError("Neznámá komponenta.")
+            raise ValueError(tr('Unknown component.'))
         branch = validate_ref(branch)
         if template not in {"spider-sift", "spider", "proxy"}:
-            raise ValueError("Neznámá počáteční šablona.")
+            raise ValueError(tr('Unknown initial template.'))
         with self._lock:
             if self._job.state == "running":
-                raise RuntimeError("Jedna operace už běží.")
+                raise RuntimeError(tr('An operation is already running.'))
             job_id = self._next_id
             self._next_id += 1
             endpoints = ((parse_endpoints(list(self._job.lines)) or dict(self._job.endpoints))
@@ -266,7 +268,7 @@ class LabRunner:
                 action, component = guardian_action
                 emit(f"$ guardian {action} {component}")
                 if not self.component_action(action, component):
-                    emit(f"Saslik: guardian odmítl {action} komponenty {component}.")
+                    emit(tr('Saslik: guardian rejected {p1} for component {p3}.', p1=f'{action}', p3=f'{component}'))
                     return 1
                 continue
             emit("$ " + " ".join(map(str, command)))
@@ -432,6 +434,7 @@ class LabRunner:
     def _env(self) -> dict[str, str]:
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
+        env["SASLIK_LANGUAGE"] = "en"
         return env
 
     def _append(self, job_id: int, line: str) -> None:

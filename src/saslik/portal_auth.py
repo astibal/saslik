@@ -1,6 +1,8 @@
 """Small local credential store for the TLS-protected Saslik portal."""
 from __future__ import annotations
 
+from .i18n import message as tr, SUPPORTED_LANGUAGES, normalize_language
+
 import base64
 import hashlib
 import json
@@ -32,13 +34,13 @@ def _password_record(password: str) -> dict[str, str | int]:
 def _read(path: Path) -> dict:
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
-        raise ValueError("Credential store is not an object.")
+        raise ValueError(tr('Credential store is not an object.'))
     return value
 
 
 def _write(path: Path, password: dict | None, *, password_changed_at: float | None = None,
            last_login_at: float | None = None,
-           appearance: dict[str, str] | None = None) -> None:
+           appearance: dict[str, str] | None = None, language: str = "en") -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, temporary = tempfile.mkstemp(prefix=".portal-credentials-", dir=path.parent)
     try:
@@ -46,7 +48,7 @@ def _write(path: Path, password: dict | None, *, password_changed_at: float | No
             json.dump({"username": PORTAL_USER, "password": password,
                        "password_changed_at": password_changed_at,
                        "last_login_at": last_login_at,
-                       "appearance": appearance}, stream)
+                       "appearance": appearance, "language": normalize_language(language)}, stream)
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
@@ -68,7 +70,7 @@ def ensure_portal_credentials(root: Path) -> tuple[str, bool, Path]:
     try:
         value = _read(path)
         if value.get("username") != PORTAL_USER:
-            raise ValueError("Unexpected portal user.")
+            raise ValueError(tr('Unexpected portal user.'))
         password = value.get("password")
         if _valid_record(password):
             path.chmod(0o600)
@@ -81,7 +83,8 @@ def ensure_portal_credentials(root: Path) -> tuple[str, bool, Path]:
             _write(path, _password_record(password),
                    password_changed_at=value.get("password_changed_at") or time.time(),
                    last_login_at=value.get("last_login_at"),
-                   appearance=_valid_appearance(value.get("appearance")))
+                   appearance=_valid_appearance(value.get("appearance")),
+                   language=normalize_language(value.get("language")))
             return PORTAL_USER, True, path
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         pass
@@ -107,16 +110,18 @@ def verify_portal_password(path: Path, password: str) -> bool:
 
 def set_portal_password(path: Path, password: str) -> None:
     if not 12 <= len(password) <= 128:
-        raise ValueError("Password must contain between 12 and 128 characters.")
+        raise ValueError(tr('Password must contain between 12 and 128 characters.'))
     try:
         value = _read(path)
         last_login_at = value.get("last_login_at")
         appearance = _valid_appearance(value.get("appearance"))
+        language = normalize_language(value.get("language"))
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         last_login_at = None
         appearance = None
+        language = "en"
     _write(path, _password_record(password), password_changed_at=time.time(),
-           last_login_at=last_login_at, appearance=appearance)
+           last_login_at=last_login_at, appearance=appearance, language=language)
 
 
 def record_portal_login(path: Path) -> float:
@@ -125,7 +130,8 @@ def record_portal_login(path: Path) -> float:
     login_at = time.time()
     _write(path, value.get("password"),
            password_changed_at=value.get("password_changed_at"), last_login_at=login_at,
-           appearance=_valid_appearance(value.get("appearance")))
+           appearance=_valid_appearance(value.get("appearance")),
+                   language=normalize_language(value.get("language")))
     return login_at
 
 
@@ -159,9 +165,28 @@ def portal_appearance(path: Path) -> dict[str, str] | None:
 def set_portal_appearance(path: Path, appearance: object) -> dict[str, str]:
     valid = _valid_appearance(appearance)
     if valid is None:
-        raise ValueError("Invalid appearance preference.")
+        raise ValueError(tr('Invalid appearance preference.'))
     value = _read(path)
     _write(path, value.get("password"),
            password_changed_at=value.get("password_changed_at"),
-           last_login_at=value.get("last_login_at"), appearance=valid)
+           last_login_at=value.get("last_login_at"), appearance=valid,
+           language=normalize_language(value.get("language")))
     return valid
+
+
+def portal_language(path: Path) -> str:
+    try:
+        return normalize_language(_read(path).get("language"))
+    except (OSError, ValueError, TypeError):
+        return "en"
+
+
+def set_portal_language(path: Path, language: object) -> str:
+    if not isinstance(language, str) or language not in SUPPORTED_LANGUAGES:
+        raise ValueError(tr("Invalid language preference."))
+    value = _read(path)
+    _write(path, value.get("password"),
+           password_changed_at=value.get("password_changed_at"),
+           last_login_at=value.get("last_login_at"),
+           appearance=_valid_appearance(value.get("appearance")), language=language)
+    return language

@@ -65,7 +65,7 @@ class GuardianRecoveryTests(unittest.TestCase):
             server.start_guardian()
 
         self.assertEqual(2, error.call_count)
-        with self.assertRaisesRegex(RuntimeError, "další pokus"):
+        with self.assertRaisesRegex(RuntimeError, "another attempt"):
             server.start_guardian()
         run.assert_called_once()
 

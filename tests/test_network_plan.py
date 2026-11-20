@@ -27,12 +27,12 @@ class NetworkPlanTests(unittest.TestCase):
             self.assertEqual(load_for_lab(lab), plan)
 
     def test_rejects_overlapping_plan(self):
-        with self.assertRaisesRegex(ValueError, "koliduje"):
+        with self.assertRaisesRegex(ValueError, "conflicts with"):
             NetworkPlan.parse("10.240.0.0/19", "10.240.0.0/22", "10.252.255.1")
 
     def test_rejects_connected_customer_network(self):
         plan = NetworkPlan.parse("10.240.0.0/19", "10.253.0.0/22", "10.252.255.1")
-        with self.assertRaisesRegex(ValueError, "připojenou sítí"):
+        with self.assertRaisesRegex(ValueError, "connected host network"):
             plan.validate([ipaddress.IPv4Network("10.240.4.0/24")])
 
     def test_requires_capacity_for_all_workspace_ids(self):

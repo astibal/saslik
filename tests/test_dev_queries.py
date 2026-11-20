@@ -39,7 +39,7 @@ class DevQueryTests(unittest.TestCase):
                          urlopen.call_args.args[0].full_url)
 
     def test_unknown_query_cannot_select_an_arbitrary_url(self):
-        with self.assertRaisesRegex(ValueError, "Neznámý"):
+        with self.assertRaisesRegex(ValueError, "Unknown"):
             run_query("http://example.test/private")
 
     @patch("saslik.dev_queries.urllib.request.urlopen")

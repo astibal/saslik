@@ -12,12 +12,12 @@ function skewerStoreFamily(store) {
 function skewerStoreVariant(store) {
     if (store.system) return 'Ubuntu';
     if (store.snap_name) {
-        if (store.snap_lifecycle === 'common') return 'common · sdílený store';
-        const state = store.snap_lifecycle === 'current' ? 'current'
-            : store.snap_lifecycle === 'retained' ? 'retained' : 'neznámá revize';
+        if (store.snap_lifecycle === 'common') return SaslikI18n.t("common · shared store");
+        const state = store.snap_lifecycle === 'current' ? SaslikI18n.t('current')
+            : store.snap_lifecycle === 'retained' ? SaslikI18n.t('retained') : SaslikI18n.t("unknown revision");
         return `${state}${store.snap_revision ? ` · ${store.snap_revision}` : ''}`;
     }
-    const label = store.label || store.path || 'NSS profil';
+    const label = store.label || store.path || SaslikI18n.t("NSS profile");
     return label.length > 42 ? `…${label.slice(-41)}` : label;
 }
 
@@ -76,9 +76,9 @@ async function refreshSkewerReports() {
             families.get(application.id).stores.push(store);
         }
         const updated = report.received_at
-            ? new Date(report.received_at * 1000).toLocaleString() : '—';
+            ? new Date(report.received_at * 1000).toLocaleString(SaslikI18n.get().language) : '—';
         const sourceIp = report.source_ip || '—';
-        const tunnelLabel = report.tunnel_active ? 'tunel aktivní' : 'tunel neaktivní';
+        const tunnelLabel = report.tunnel_active ? SaslikI18n.t("tunnel active") : SaslikI18n.t("tunnel inactive");
         const tunnelClass = report.tunnel_active ? 'active' : 'inactive';
         const groupState = group => {
             const active = group.stores.filter(store => store.snap_lifecycle !== 'retained');
@@ -104,11 +104,11 @@ async function refreshSkewerReports() {
             const icon = reportedIcon || icons[fallback] || icons.NSS;
             const versions = activeStores.filter(store => store.snap_name).map(store =>
                 store.snap_lifecycle === 'common' ? 'common'
-                    : store.snap_lifecycle === 'current' ? `current ${store.snap_revision}` : 'unknown'
+                    : store.snap_lifecycle === 'current' ? SaslikI18n.template`current ${store.snap_revision}` : 'unknown'
             ).filter((value, index, values) => values.indexOf(value) === index);
             const state = groupState(group);
             const ratio = `${trusted}/${activeStores.length}`;
-            const title = `${application.alias || fallback}: ${ratio} aktivní důvěryhodné`;
+            const title = SaslikI18n.template`${application.alias || fallback}: ${ratio} active trusted`;
             return `<span class="ca-app-compact ${state}" title="${esc(title)}"><img src="${esc(icon)}" alt=""><i></i><span><b>${esc(application.alias || fallback)}</b><small class="ca-trust-ratio">${esc(ratio)}</small>${versions.map(version => `<small>${esc(version)}</small>`).join('')}</span></span>`;
         }).join('');
         const rows = orderedFamilies.flatMap(([, group]) => group.stores.map(store => ({
@@ -122,11 +122,11 @@ async function refreshSkewerReports() {
             return priority(leftGroup) - priority(rightGroup)
                 || String(left.application.alias).localeCompare(String(right.application.alias))
                 || (order[left.store.snap_lifecycle] ?? 2) - (order[right.store.snap_lifecycle] ?? 2);
-        }).map(({application, store}) => `<tr class="snap-${esc(store.snap_lifecycle || 'none')}"><td><b>${esc(application.alias || skewerStoreFamily(store))}</b><small>${esc(store.label || '')}</small></td><td>${store.system ? 'System' : 'NSS'}</td><td>${esc(store.snap_name ? skewerStoreVariant(store) : '—')}</td><td class="${store.installed ? 'trusted' : ''}">${esc(store.installed ? 'důvěryhodné' : store.detail || 'CA nenalezena')}</td><td><code title="${esc(store.path || '')}">${esc(store.path || '—')}</code></td></tr>`).join('');
+        }).map(({application, store}) => `<tr class="snap-${esc(store.snap_lifecycle || 'none')}"><td><b>${esc(application.alias || skewerStoreFamily(store))}</b><small>${esc(store.label || '')}</small></td><td>${store.system ? SaslikI18n.t('System') : 'NSS'}</td><td>${esc(store.snap_name ? skewerStoreVariant(store) : '—')}</td><td class="${store.installed ? 'trusted' : ''}">${esc(store.installed ? SaslikI18n.t("trusted") : store.detail || SaslikI18n.t("CA not found"))}</td><td><code title="${esc(store.path || '')}">${esc(store.path || '—')}</code></td></tr>`).join('');
         const wasOpen = document.querySelector('.host-report-details')?.open;
         const showUnconfigured = localStorage.getItem('saslik-show-unconfigured-apps') === '1';
         $('skewer-trust-content').innerHTML =
-            `<details class="host-report-details" ${wasOpen ? 'open' : ''}><summary class="host-report-meta"><span><i class="${report.online ? 'online' : 'offline'}"></i><b>${esc(report.hostname)}</b><small>${report.online ? 'online' : 'offline'} · ${esc(sourceIp)}</small><small class="tunnel-state ${tunnelClass}">${tunnelLabel}</small></span><span class="host-report-more">details <em>›</em></span></summary><div class="host-report-details-meta"><span>Skewer <b>${esc(report.skewer_version || '—')}</b></span><span>zdrojová IP <b>${esc(sourceIp)}</b></span><span>tunel <b class="tunnel-state ${tunnelClass}">${report.tunnel_active ? 'aktivní' : 'neaktivní'}</b></span><span>poslední report <b>${esc(updated)}</b></span></div><div class="host-report-table-wrap"><table class="host-report-table"><thead><tr><th>Store / profil</th><th>Typ</th><th>Snap revize</th><th>CA stav</th><th>Přesné umístění</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Skewer zatím nereportoval žádné CA stores.</td></tr>'}</tbody></table></div></details><div class="ca-app-toolbar"><label><input type="checkbox" data-show-unconfigured ${showUnconfigured ? 'checked' : ''}> Show unconfigured apps</label><small>0/N bez instalované CA</small></div><div class="ca-app-strip ${showUnconfigured ? '' : 'hide-unconfigured'}">${compact}</div>`;
+            SaslikI18n.template`<details class="host-report-details" ${wasOpen ? 'open' : ''}><summary class="host-report-meta"><span><i class="${report.online ? 'online' : 'offline'}"></i><b>${esc(report.hostname)}</b><small>${report.online ? 'online' : 'offline'} · ${esc(sourceIp)}</small><small class="tunnel-state ${tunnelClass}">${tunnelLabel}</small></span><span class="host-report-more">details <em>›</em></span></summary><div class="host-report-details-meta"><span>Skewer <b>${esc(report.skewer_version || '—')}</b></span><span>source IP <b>${esc(sourceIp)}</b></span><span>tunnel <b class="tunnel-state ${tunnelClass}">${report.tunnel_active ? SaslikI18n.t("active") : SaslikI18n.t("inactive")}</b></span><span>last report <b>${esc(updated)}</b></span></div><div class="host-report-table-wrap"><table class="host-report-table"><thead><tr><th>Store / profile</th><th>Type</th><th>Snap revision</th><th>CA status</th><th>Exact location</th></tr></thead><tbody>${rows || SaslikI18n.t("<tr><td colspan=\"5\">Skewer has not reported any CA stores yet.</td></tr>")}</tbody></table></div></details><div class="ca-app-toolbar"><label><input type="checkbox" data-show-unconfigured ${showUnconfigured ? 'checked' : ''}> Show unconfigured apps</label><small>0/N without installed CA</small></div><div class="ca-app-strip ${showUnconfigured ? '' : 'hide-unconfigured'}">${compact}</div>`;
         const visibilityToggle = $('skewer-trust-content').querySelector('[data-show-unconfigured]');
         visibilityToggle.onchange = () => {
             localStorage.setItem('saslik-show-unconfigured-apps', visibilityToggle.checked ? '1' : '0');

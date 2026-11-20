@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import json
 import os
 import socket
@@ -66,7 +68,7 @@ def _json_check(url: str, headers: dict[str, str] | None = None,
             code = response.status
         payload = json.loads(body)
         if not isinstance(payload, dict):
-            raise ValueError("JSON není objekt")
+            raise ValueError(tr('JSON is not an object'))
         check = {"state": "ok" if 200 <= code < 300 else "degraded",
                  "detail": f"HTTP {code}",
                  "latency_ms": round((time.perf_counter() - started) * 1000)}
@@ -88,7 +90,7 @@ def _tcp_check(host: str, port: int) -> dict[str, object]:
     try:
         with socket.create_connection((host, port), timeout=0.35):
             pass
-        return {"state": "ok", "detail": "TCP přijímá spojení",
+        return {"state": "ok", "detail": tr('TCP accepts connections'),
                 "latency_ms": round((time.perf_counter() - started) * 1000)}
     except OSError as exc:
         return {"state": "down", "detail": str(exc)[:80],
@@ -113,7 +115,7 @@ def end_to_end_status(lab: Path) -> dict[str, object]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(value, dict):
-            raise ValueError("výsledek není objekt")
+            raise ValueError(tr('result is not an object'))
     except (OSError, ValueError, json.JSONDecodeError):
         return {"available": False, "stale": True, "checks": {}, **settings}
     sampled_at = value.get("sampled_at")

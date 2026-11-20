@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import os
 import re
 import socket
@@ -59,20 +61,20 @@ def _query(request: str, body: str = "", *, socket_path: Path | None = None) -> 
                     break
                 size += len(chunk)
                 if size > MAX_RESPONSE:
-                    raise LicensingError("Licenční služba poslala příliš velkou odpověď.")
+                    raise LicensingError(tr('Licensing service returned an oversized response.'))
                 chunks.append(chunk)
     except (OSError, TimeoutError) as exc:
         raise LicensingError(
-            f"Licenční služba není dostupná na {path}."
+            tr('Licensing service is unavailable at {p1}.', p1=f'{path}')
         ) from exc
     try:
         response = b"".join(chunks).decode("utf-8").rstrip("\n")
     except UnicodeDecodeError as exc:
-        raise LicensingError("Licenční služba neposlala platné UTF-8.") from exc
+        raise LicensingError(tr('Licensing service did not return valid UTF-8.')) from exc
     if response.startswith("ERR "):
-        raise LicensingError(f"Licenční služba odmítla požadavek: {response[4:]}")
+        raise LicensingError(tr('Licensing service rejected the request: {p1}', p1=f'{response[4:]}'))
     if not response.startswith("OK"):
-        raise LicensingError("Licenční služba poslala neplatnou odpověď.")
+        raise LicensingError(tr('Licensing service returned an invalid response.'))
     return response
 
 
@@ -80,14 +82,14 @@ def install_issuer(name: str, public_key: str,
                    *, socket_path: Path | None = None) -> None:
     allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
     if not name or any(character not in allowed for character in name):
-        raise LicensingError("Neplatné jméno vydavatele licence.")
+        raise LicensingError(tr('Invalid license issuer name.'))
     encoded_size = len(public_key.encode("utf-8"))
     response = _query(
         f"INSTALL-ISSUER {name} {encoded_size}", public_key,
         socket_path=socket_path,
     )
     if response != f"OK issuer={name}":
-        raise LicensingError("Licenční služba nepotvrdila veřejný klíč.")
+        raise LicensingError(tr('Licensing service did not confirm the public key.'))
 
 
 def install_signed_issuer(record: str, *, socket_path: Path | None = None) -> None:
@@ -97,7 +99,7 @@ def install_signed_issuer(record: str, *, socket_path: Path | None = None) -> No
         socket_path=socket_path,
     )
     if not response.startswith("OK issuer="):
-        raise LicensingError("Licenční služba nepotvrdila DNS klíč.")
+        raise LicensingError(tr('Licensing service did not confirm the DNS key.'))
 
 
 def bootstrap_issuer(lab: Path, *, socket_path: Path | None = None) -> bool:
@@ -169,21 +171,21 @@ def license_grant(feature: str, component: str,
     if entitlement != "OK 1":
         if entitlement == "OK 0":
             raise EntitlementMissing(
-                f"Komponenta {component} vyžaduje licenci s funkcí {feature}."
+                tr('Component {p1} requires a license with feature {p3}.', p1=f'{component}', p3=f'{feature}')
             )
-        raise LicensingError("Licenční služba poslala neplatný stav oprávnění.")
+        raise LicensingError(tr('Licensing service returned an invalid permission state.'))
 
     response = _query(f"ARGS {component}", socket_path=socket_path)
     fields = response.split("\t")
     if fields[0] != "OK":
-        raise LicensingError("Licenční služba poslala neplatné argumenty.")
+        raise LicensingError(tr('Licensing service returned invalid arguments.'))
     result: dict[str, str] = {}
     for field in fields[1:]:
         if "=" not in field:
-            raise LicensingError("Licenční služba poslala neplatný argument.")
+            raise LicensingError(tr('Licensing service returned an invalid argument.'))
         key, value = field.split("=", 1)
         if not key or key in result or any(character in value for character in "\r\n\0"):
-            raise LicensingError("Licenční služba poslala neplatný argument.")
+            raise LicensingError(tr('Licensing service returned an invalid argument.'))
         result[key] = value
     return result
 
@@ -193,7 +195,7 @@ def licensing_report(*, socket_path: Path | None = None) -> dict:
     response = _query("REPORT", socket_path=socket_path)
     lines = response.splitlines()
     if not lines or lines[0] != "OK":
-        raise LicensingError("Licenční služba poslala neplatný report.")
+        raise LicensingError(tr('Licensing service returned an invalid report.'))
 
     report: dict = {"root": None, "signing": [], "licenses": []}
     for line in lines[1:]:
@@ -207,7 +209,7 @@ def licensing_report(*, socket_path: Path | None = None) -> dict:
         elif fields[0] == "LICENSE" and len(fields) >= 2:
             report["licenses"].append({"id": fields[1], "features": fields[2:]})
         else:
-            raise LicensingError("Licenční služba poslala neplatný řádek reportu.")
+            raise LicensingError(tr('Licensing service returned an invalid report line.'))
 
     report["signing"].sort(key=lambda item: (item["name"], item["version"]))
     report["licenses"].sort(key=lambda item: item["id"])

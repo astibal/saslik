@@ -1,6 +1,8 @@
 """Launch the workspace GRE collector with validated component settings."""
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import os
 import sys
@@ -31,7 +33,7 @@ def launch(lab: Path, instance: str, interface: str) -> None:
     lab = lab.resolve()
     binary = lab / "build/gretom/gretom"
     if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise RuntimeError("GRE Tom ještě není sestavený. Aktualizuj komponentu GRE Tom.")
+        raise RuntimeError(tr('GRE Tom has not been built yet. Update the GRE Tom component.'))
     values = gretom_settings(lab)
     workspace = WorkspaceRuntime.for_workspace(lab, instance)
     captures = lab / "state/gretom"

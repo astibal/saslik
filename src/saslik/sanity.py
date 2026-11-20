@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import os
 import subprocess
@@ -98,7 +100,7 @@ def collect(lab: Path, runtime: WorkspaceRuntime) -> list[tuple[str, list[str]]]
 
 
 def report(lab: Path, runtime: WorkspaceRuntime) -> int:
-    print("=== SASLIK PRE-START SANITY CHECK ===")
+    print(tr('=== SASLIK PRE-START SANITY CHECK ==='))
     groups = collect(lab, runtime)
     total = 0
     for title, values in groups:
@@ -109,10 +111,10 @@ def report(lab: Path, runtime: WorkspaceRuntime) -> int:
         for value in values:
             print(f"  - {value}")
     if total:
-        print(f"Nalezeno {total} runtime artefaktů; následuje řízený cleanup.")
+        print(tr('Found {p1} runtime artifacts; proceeding with managed cleanup.', p1=f'{total}'))
     else:
-        print("Runtime je čistý; nebyly nalezeny žádné artefakty předchozího běhu.")
-    print("=== END SANITY CHECK ===")
+        print(tr('Runtime is clean; no artifacts from a previous run were found.'))
+    print(tr('=== END SANITY CHECK ==='))
     return 0
 
 
@@ -123,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--instance", default="default")
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
-        print("saslik-sanity musí běžet přes sudo.", file=sys.stderr)
+        print(tr('saslik-sanity must run via sudo.'), file=sys.stderr)
         return 1
     return report(args.lab, WorkspaceRuntime.for_instance(args.instance))
 

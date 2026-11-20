@@ -43,7 +43,7 @@ class PublicServicePortTests(unittest.TestCase):
 
     def test_invalid_public_port_is_rejected(self):
         with patch.dict(os.environ, {"SASLIK_PUBLIC_PSK_PORT": "70000"}):
-            with self.assertRaisesRegex(RuntimeError, "veřejný port"):
+            with self.assertRaisesRegex(RuntimeError, "public port"):
                 public_service_ports(8765)
 
 

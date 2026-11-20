@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import grp
 import ipaddress
@@ -60,7 +62,7 @@ def _run(command: list[str], *, tolerate: bool = False,
         stderr=subprocess.DEVNULL if quiet else None,
     )
     if result.returncode and not tolerate:
-        raise RuntimeError(f"Příkaz selhal ({result.returncode}): {' '.join(command)}")
+        raise RuntimeError(tr('Command failed ({p1}): {p3}', p1=f'{result.returncode}', p3=f"{' '.join(command)}"))
     return result
 
 
@@ -89,7 +91,7 @@ def write_smithproxy_gui_environment(lab: Path) -> Path:
         raise RuntimeError("state.env neobsahuje GUI hodnoty: " + ", ".join(missing))
     for key in (*SMITHPROXY_GUI_ENV_KEYS, *SMITHPROXY_GUI_OPTIONAL_ENV_KEYS):
         if key in values and any(character in values[key] for character in "\r\n\0"):
-            raise RuntimeError(f"state.env obsahuje neplatnou hodnotu {key}.")
+            raise RuntimeError(tr('state.env contains an invalid value for {p1}.', p1=f'{key}'))
     state = lab / "state"
     state.mkdir(parents=True, exist_ok=True)
     destination = state / "smithproxy-gui.env"
@@ -158,9 +160,9 @@ class SystemdComponents:
         try:
             address = ipaddress.ip_address(expose_address)
         except ValueError as exc:
-            raise RuntimeError("Adresa pro vystavení služeb není platná IP.") from exc
+            raise RuntimeError(tr('Service exposure address is not a valid IP.')) from exc
         if address.version != 4:
-            raise RuntimeError("Vystavení služeb zatím podporuje IPv4 adresu.")
+            raise RuntimeError(tr('Exposing services currently supports IPv4 addresses.'))
         # A concrete non-loopback web bind still needs loopback access from the
         # same machine. 0.0.0.0 provides both; remote mode is always explicit.
         self.expose_address = "127.0.0.1" if address.is_loopback else "0.0.0.0"
@@ -187,7 +189,7 @@ class SystemdComponents:
     def prepare_tuntom(self) -> None:
         """Prepare the non-login account used after Tuntom drops privileges."""
         if not self.tuntom_binary.is_file() or not os.access(self.tuntom_binary, os.X_OK):
-            raise RuntimeError("Tuntom ještě není sestavený. Aktualizuj komponentu Tuntom.")
+            raise RuntimeError(tr('Tuntom has not been built yet. Update the Tuntom component.'))
         try:
             group = grp.getgrnam("tuntom")
         except KeyError:
@@ -200,14 +202,14 @@ class SystemdComponents:
                   "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", "tuntom"])
             user = pwd.getpwnam("tuntom")
         if user.pw_uid == 0 or user.pw_gid == 0 or group.gr_gid == 0:
-            raise RuntimeError("Tuntom runtime účet nesmí mít root UID/GID.")
+            raise RuntimeError(tr('Tuntom runtime account must not have root UID/GID.'))
 
     def build_auxiliaries(self) -> None:
         spider_source = self.lab / "src/smithproxy-spider"
         if not (self.lab / "build/spider/smithproxy-spider").is_file():
-            raise RuntimeError("Spider ještě není sestavený.")
+            raise RuntimeError(tr('Spider has not been built yet.'))
         if not (self.lab / "build/sift/siftd").is_file():
-            raise RuntimeError("Sift ještě není sestavený.")
+            raise RuntimeError(tr('Sift has not been built yet.'))
         frontend = self.state / "frontend"
         frontend.mkdir(parents=True, exist_ok=True)
         shutil.copytree(spider_source / "frontend", frontend, dirs_exist_ok=True)
@@ -237,13 +239,13 @@ class SystemdComponents:
         missing = [path for path in (collector, manifest, lorekeeper) if not path.is_file()]
         if missing:
             raise RuntimeError(
-                "Lored collection není sestavená nebo úplná: "
+                tr('Lored collection is not built or is incomplete: ')
                 + ", ".join(str(path.relative_to(self.lab)) for path in missing)
             )
         token = setting_value(self.lab, "ipinfo_token")
         if not isinstance(token, str) or not token.strip():
             raise RuntimeError(
-                "Lored collection vyžaduje IPinfo token v nastavení workspace."
+                tr('Lored collection requires an IPinfo token in workspace settings.')
             )
         workspace = self.state / "lored"
         workspace.mkdir(parents=True, exist_ok=True)
@@ -535,7 +537,7 @@ class SystemdComponents:
 
     def run_probe_once(self) -> None:
         if not Path(f"/run/netns/{self.runtime.probe_namespace}").exists():
-            raise RuntimeError("Workspace neběží; test nelze spustit.")
+            raise RuntimeError(tr('Workspace is not running; cannot start the test.'))
         settings = load_probe_settings(data_root_for_lab(self.lab))
         self._start_component(self._probe_component(
             "e2e-probe-once", target=str(settings["target"]),
@@ -551,7 +553,7 @@ class SystemdComponents:
         ]
         for path in required:
             if not path.exists():
-                raise RuntimeError(f"Workspace není připravený, chybí {path}.")
+                raise RuntimeError(tr('Workspace is not ready; {p1} is missing.', p1=f'{path}'))
 
     def _stop_legacy_processes(self) -> None:
         stopped: list[int] = []
@@ -611,7 +613,7 @@ class SystemdComponents:
         """Refresh generated endpoints from the stable workspace identity."""
         from .instance import repair_relocated_workspace
         if repair_relocated_workspace(self.lab):
-            print(f"Workspace runtime: opravuji cesty po přejmenování {self.lab}.")
+            print(tr('Workspace runtime: repairing paths after renaming {p1}.', p1=f'{self.lab}'))
         env = self.state / "state.env"
         try:
             lines = env.read_text(encoding="utf-8").splitlines()
@@ -635,7 +637,7 @@ class SystemdComponents:
         updated.extend(f"{key}={value}" for key, value in generated.items() if key not in seen)
         if lines and updated != lines:
             env.write_text("\n".join(updated) + "\n", encoding="utf-8")
-            print(f"Workspace runtime: aktualizuji endpointy v {env}.")
+            print(tr('Workspace runtime: updating endpoints in {p1}.', p1=f'{env}'))
 
         config = active_config(self.state)
         if config is None or config.suffix == ".cftar":
@@ -648,7 +650,7 @@ class SystemdComponents:
                           r'\1"http://127.0.0.1:18081/webhook"', original, count=1)
         if migrated != original:
             config.write_text(migrated, encoding="utf-8")
-            print(f"Workspace runtime: aktualizuji interní callback v {config}.")
+            print(tr('Workspace runtime: updating internal callback in {p1}.', p1=f'{config}'))
 
     def _saslik_runtime_command(self, command: str) -> bool:
         executables = (
@@ -678,7 +680,7 @@ class SystemdComponents:
                 command = process.joinpath("cmdline").read_bytes().replace(
                     b"\0", b" ").decode("utf-8")
                 if pid != os.getpid() and self._saslik_runtime_command(command):
-                    print(f"Sanity cleanup: ukončuji osiřelý runtime PID {pid}: {command}")
+                    print(tr('Sanity cleanup: terminating orphaned runtime PID {p1}: {p3}', p1=f'{pid}', p3=f'{command}'))
                     os.kill(pid, signal.SIGTERM)
                     stopped.append(pid)
             except (OSError, UnicodeDecodeError, ValueError):
@@ -693,7 +695,7 @@ class SystemdComponents:
                 command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(
                     b"\0", b" ").decode("utf-8")
                 if self._saslik_runtime_command(command):
-                    print(f"Sanity cleanup: PID {pid} nereagoval, posílám SIGKILL.")
+                    print(tr('Sanity cleanup: PID {p1} did not respond; sending SIGKILL.', p1=f'{pid}'))
                     os.kill(pid, signal.SIGKILL)
             except (OSError, UnicodeDecodeError):
                 pass
@@ -881,7 +883,7 @@ class SystemdComponents:
                         component.name: component.command for component in components
                     }
                 raise EntitlementMissing(
-                    "Komponenta vyžaduje licenci; důvěryhodný licenční klíč není dostupný."
+                    tr('Component requires a license; no trusted licensing key is available.')
                 )
 
         runnable: list[Component] = []
@@ -943,7 +945,7 @@ class SystemdComponents:
         try:
             return groups[component]
         except KeyError as exc:
-            raise ValueError(f"Neznámá komponenta: {component}") from exc
+            raise ValueError(tr('Unknown component: {p1}', p1=f'{component}')) from exc
 
     def stop_component(self, component: str) -> None:
         """Stop only the services owned by one updatable component."""
@@ -974,7 +976,7 @@ class SystemdComponents:
         components = [item for item in self.components() if item.name in selected]
         if len(components) != len(selected):
             missing = sorted(selected.difference(item.name for item in components))
-            raise RuntimeError("Chybí runtime komponenty: " + ", ".join(missing))
+            raise RuntimeError(tr('Missing runtime components: ') + ", ".join(missing))
         components, runtime_commands = self._preflight_licenses(components)
         if component == "lored":
             self.prepare_lored()
@@ -1060,7 +1062,7 @@ class SystemdComponents:
         if pending:
             failed = ", ".join(url for url, _, _ in pending)
             self.down()
-            raise RuntimeError(f"Komponenty nenaběhly: {failed}")
+            raise RuntimeError(tr('Components failed to start: {p1}', p1=f'{failed}'))
         # The HTTP services above can be healthy even if a short-lived port
         # collision killed one of the socat exposure units during startup.
         # The forwarders restart on failure; require the user-facing CLI port
@@ -1076,7 +1078,7 @@ class SystemdComponents:
                 time.sleep(0.15)
         self.down()
         raise RuntimeError(
-            f"Komponenty nenaběhly: Smithproxy CLI {self.runtime.namespace_address}:55000")
+            tr('Components failed to start: Smithproxy CLI {p1}:55000', p1=f'{self.runtime.namespace_address}'))
 
     def _wait_storage_ready(self) -> None:
         token = (self.state / "pcap-viewer/storage.token").read_text(encoding="ascii").strip()
@@ -1092,7 +1094,7 @@ class SystemdComponents:
                     return
             except (OSError, urllib.error.URLError):
                 time.sleep(0.15)
-        raise RuntimeError("Capture.Zone storage API nenaběhlo.")
+        raise RuntimeError(tr('Capture.Zone storage API failed to start.'))
 
     def print_endpoints(self) -> None:
         values = _state_env(self.lab)
@@ -1132,11 +1134,11 @@ def main(argv: list[str] | None = None) -> int:
             manager.down()
         elif args.action == "stop-component":
             if not args.component:
-                raise RuntimeError("Chybí --component.")
+                raise RuntimeError(tr('Missing --component.'))
             manager.stop_component(args.component)
         elif args.action == "restart-component":
             if not args.component:
-                raise RuntimeError("Chybí --component.")
+                raise RuntimeError(tr('Missing --component.'))
             manager.restart_component(args.component)
         else:
             for name, status in manager.status().items():

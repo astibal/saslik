@@ -42,7 +42,7 @@ class CliTests(unittest.TestCase):
     @patch("saslik.cli.subprocess.run", side_effect=subprocess.CalledProcessError(1, ["sudo", "-v"]))
     @patch("saslik.cli.os.geteuid", return_value=1000)
     def test_refused_sudo_has_readable_error(self, _geteuid, _run):
-        with self.assertRaisesRegex(RuntimeError, "nepodařilo"):
+        with self.assertRaisesRegex(RuntimeError, "Failed"):
             acquire_privileges()
 
 

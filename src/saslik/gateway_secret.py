@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import os
 import secrets
 from pathlib import Path
@@ -29,6 +31,6 @@ def ensure_gateway_secret(runtime_dir: Path) -> str:
     if not 32 <= len(value) <= 256 or any(
             character.isspace() or ord(character) < 0x21 or ord(character) > 0x7e
             for character in value):
-        raise RuntimeError(f"Neplatny Smithproxy GUI gateway secret: {path}")
+        raise RuntimeError(tr('Invalid Smithproxy GUI gateway secret: {p1}', p1=f'{path}'))
     os.chmod(path, 0o600)
     return value

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import gzip
 import io
 import os
@@ -86,7 +88,7 @@ def maintain_component_logs(root: Path) -> list[Path]:
 def repair_log_ownership(root: Path, owner_uid: int) -> list[Path]:
     """Hand root-created service logs back to the unprivileged Saslik owner."""
     if os.geteuid() != 0:
-        raise PermissionError("Log ownership repair requires the privileged guardian")
+        raise PermissionError(tr('Log ownership repair requires the privileged guardian'))
     owner_gid = pwd.getpwuid(owner_uid).pw_gid
     repaired = []
     states = [root / "lab/state"]
@@ -195,11 +197,9 @@ class LogMaintenance:
                 if not report.busy:
                     self._next_cache_maintenance = now + BUILD_CACHE_MAINTENANCE_INTERVAL
                     if report.removed_entries:
-                        print("Saslik build cache maintenance: "
-                              f"{report.removed_entries} položek, "
-                              f"{report.reclaimed_bytes} B uvolněno.")
+                        print(tr('Saslik build cache maintenance: {p1} entries, {p3} B freed.', p1=f'{report.removed_entries}', p3=f'{report.reclaimed_bytes}'))
         except (OSError, ValueError) as exc:
-            print(f"Saslik log maintenance: {exc}", file=sys.stderr)
+            print(tr('Saslik log maintenance: {p1}', p1=f'{exc}'), file=sys.stderr)
 
     def _run(self) -> None:
         while not self._stop.wait(self.interval):

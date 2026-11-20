@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import shlex
 import shutil
 import subprocess
@@ -40,7 +42,7 @@ def gdb_client_arguments(gdb: str, binary: Path, port: int) -> list[str]:
 
 def debug_unit(instance: str, component: str, lab: Path | None = None) -> str:
     if component not in DEBUG_COMPONENTS:
-        raise ValueError("Tuto komponentu nelze ladit přes gdbserver.")
+        raise ValueError(tr('This component cannot be debugged with gdbserver.'))
     runtime = (WorkspaceRuntime.for_workspace(lab, instance) if lab is not None
                else WorkspaceRuntime.for_instance(instance))
     return runtime.unit_name(f"gdb-{component}")
@@ -50,10 +52,10 @@ def component_binary(lab: Path, component: str) -> Path:
     try:
         relative, _ = DEBUG_COMPONENTS[component]
     except KeyError as exc:
-        raise ValueError("Tuto komponentu nelze ladit přes gdbserver.") from exc
+        raise ValueError(tr('This component cannot be debugged with gdbserver.')) from exc
     binary = (lab.resolve() / relative).resolve()
     if not binary.is_relative_to(lab.resolve()) or not binary.is_file():
-        raise RuntimeError(f"Debug binary komponenty {component} neexistuje.")
+        raise RuntimeError(tr('Debug binary for component {p1} does not exist.', p1=f'{component}'))
     return binary
 
 
@@ -61,11 +63,11 @@ def start_gdbserver(lab: Path, instance: str, expose_address: str,
                     component: str) -> None:
     gdbserver = shutil.which("gdbserver")
     if not gdbserver:
-        raise RuntimeError("Chybí gdbserver. Nainstaluj balíček gdbserver.")
+        raise RuntimeError(tr('gdbserver is missing. Install the gdbserver package.'))
     status = SystemdComponents(lab, instance, expose_address, devel=True).status().get(component, {})
     pid = int(status.get("pid") or 0)
     if status.get("state") != "running" or not pid:
-        raise RuntimeError(f"Komponenta {component} neběží.")
+        raise RuntimeError(tr('Component {p1} is not running.', p1=f'{component}'))
     _, port = DEBUG_COMPONENTS[component]
     runtime = WorkspaceRuntime.for_workspace(lab, instance)
     unit = debug_unit(instance, component, lab)
@@ -80,7 +82,7 @@ def start_gdbserver(lab: Path, instance: str, expose_address: str,
     result = subprocess.run(command, check=False, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "gdbserver se nepodařilo spustit.")
+        raise RuntimeError(result.stderr.strip() or tr('Failed to start gdbserver.'))
 
 
 def stop_gdbserver(lab: Path, instance: str, component: str) -> None:

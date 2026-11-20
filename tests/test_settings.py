@@ -56,7 +56,7 @@ class WorkspaceSettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             lab = Path(directory)
             provision_settings(lab, {"ipinfo_token": "first"})
-            with self.assertRaisesRegex(ValueError, "už je uložené"):
+            with self.assertRaisesRegex(ValueError, "is already saved"):
                 provision_settings(lab, {"ipinfo_token": "second"})
             self.assertEqual(("IPINFO_TOKEN=first",),
                              component_environment(lab, "pcap-viewer"))

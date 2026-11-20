@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import os
 import shutil
 import signal
@@ -51,7 +53,7 @@ def _run(command: list[str], *, tolerate: bool = False) -> None:
         stderr=subprocess.DEVNULL if tolerate else None,
     )
     if result.returncode and not tolerate:
-        raise RuntimeError(f"Příkaz selhal ({result.returncode}): {' '.join(command)}")
+        raise RuntimeError(tr('Command failed ({p1}): {p3}', p1=f'{result.returncode}', p3=f"{' '.join(command)}"))
 
 
 def snapshot_host(lab: Path) -> None:
@@ -74,7 +76,7 @@ def _mount_namespace_reference(runtime: WorkspaceRuntime) -> Path:
     """Expose ip-netns through a path allowed by pasta's AppArmor profile."""
     source = Path("/run/netns") / runtime.namespace
     if not source.exists():
-        raise RuntimeError(f"Network namespace {runtime.namespace} neexistuje.")
+        raise RuntimeError(tr('Network namespace {p1} does not exist.', p1=f'{runtime.namespace}'))
     target = Path("/run/user/0/saslik") / runtime.namespace
     target.parent.mkdir(parents=True, exist_ok=True)
     target.touch(exist_ok=True)
@@ -101,14 +103,14 @@ def _unmount_namespace_reference(runtime: WorkspaceRuntime) -> None:
     try:
         target.unlink(missing_ok=True)
     except OSError as exc:
-        raise RuntimeError(f"Nelze uklidit starou pasta namespace reference: {exc}") from exc
+        raise RuntimeError(tr('Cannot clean up old pasta namespace reference: {p1}', p1=f'{exc}')) from exc
 
 
 def pasta_up(lab: Path, instance: str) -> None:
     runtime = WorkspaceRuntime.for_workspace(lab, instance)
     binary = shutil.which("pasta")
     if not binary:
-        raise RuntimeError("Pasta není nainstalovaná. Na Ubuntu/Debian použij: sudo apt install passt")
+        raise RuntimeError(tr('Pasta is not installed. On Ubuntu/Debian use: sudo apt install passt'))
     state = lab / "state"
     state.mkdir(parents=True, exist_ok=True)
     pasta_down(lab, instance)
@@ -140,7 +142,7 @@ def pasta_up(lab: Path, instance: str) -> None:
                 break
             time.sleep(0.1)
         else:
-            raise RuntimeError("Pasta nevytvořila namespace interface saslik-out.")
+            raise RuntimeError(tr('Pasta did not create the saslik-out namespace interface.'))
     except Exception:
         _run(["systemctl", "--no-ask-password", "stop", unit_name(runtime.prefix)], tolerate=True)
         _unmount_namespace_reference(runtime)

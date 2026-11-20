@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import ipaddress
 import json
 import os
@@ -42,15 +44,15 @@ class NetworkPlan:
                 ipaddress.IPv4Address(service_address.strip()),
             )
         except (ipaddress.AddressValueError, ipaddress.NetmaskValueError) as exc:
-            raise ValueError(f"Neplatná IPv4 adresa nebo síť: {exc}") from exc
+            raise ValueError(tr('Invalid IPv4 address or network: {p1}', p1=f'{exc}')) from exc
         plan.validate()
         return plan
 
     def validate(self, connected: Iterable[ipaddress.IPv4Network] = ()) -> None:
         if self.workspace_pool.num_addresses < MAX_WORKSPACES * ADDRESSES_PER_WORKSPACE:
-            raise ValueError("Workspace pool musí pojmout 999 bloků po 8 adresách (alespoň /19).")
+            raise ValueError(tr('Workspace pool must accommodate 999 blocks of 8 addresses (at least /19).'))
         if self.tunnel_pool.num_addresses < 1024:
-            raise ValueError("Tunnel pool musí mít alespoň 1024 adres (/22 nebo větší).")
+            raise ValueError(tr('Tunnel pool must contain at least 1024 addresses (/22 or larger).'))
         networks = {
             "workspace pool": self.workspace_pool,
             "tunnel pool": self.tunnel_pool,
@@ -58,17 +60,17 @@ class NetworkPlan:
         }
         for label, network in networks.items():
             if not any(network.subnet_of(allowed) for allowed in PRIVATE_RANGES):
-                raise ValueError(f"{label} {network} není v podporovaném privátním rozsahu.")
+                raise ValueError(tr('{p0} {p2} is not within a supported private range.', p0=f'{label}', p2=f'{network}'))
         pairs = list(networks.items())
         for index, (left_name, left) in enumerate(pairs):
             for right_name, right in pairs[index + 1:]:
                 if left.overlaps(right):
-                    raise ValueError(f"{left_name} {left} koliduje s {right_name} {right}.")
+                    raise ValueError(tr('{p0} {p2} conflicts with {p4} {p6}.', p0=f'{left_name}', p2=f'{left}', p4=f'{right_name}', p6=f'{right}'))
         conflicts = sorted({str(existing) for existing in connected
                             if not existing.is_loopback
                             and any(network.overlaps(existing) for network in networks.values())})
         if conflicts:
-            raise ValueError("Network plan koliduje s připojenou sítí hosta: " + ", ".join(conflicts))
+            raise ValueError(tr('Network plan conflicts with a connected host network: ') + ", ".join(conflicts))
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -88,7 +90,7 @@ def load(root: Path) -> NetworkPlan:
         return NetworkPlan.parse(str(value["workspace_pool"]), str(value["tunnel_pool"]),
                                  str(value["service_address"]))
     except (OSError, KeyError, TypeError, json.JSONDecodeError, ValueError) as exc:
-        raise RuntimeError(f"Network plan {path} nelze načíst: {exc}") from exc
+        raise RuntimeError(tr('Cannot load network plan {p1}: {p3}', p1=f'{path}', p3=f'{exc}')) from exc
 
 
 def root_for_lab(lab: Path) -> Path | None:

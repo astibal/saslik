@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import json
 import time
 import urllib.error
@@ -27,7 +29,7 @@ def run_query(name: str, *, timeout: float = 2.0) -> dict[str, object]:
     try:
         query = QUERIES[name]
     except KeyError as exc:
-        raise ValueError("Neznámý Dev API dotaz.") from exc
+        raise ValueError(tr('Unknown Dev API query.')) from exc
 
     started = time.perf_counter()
     request = urllib.request.Request(query.url, headers={"Accept": "application/json"})
@@ -45,7 +47,7 @@ def run_query(name: str, *, timeout: float = 2.0) -> dict[str, object]:
         raise RuntimeError(f"{query.label}: {reason}") from exc
 
     if len(body) > 2 * 1024 * 1024:
-        raise RuntimeError(f"{query.label}: odpověď je větší než 2 MiB")
+        raise RuntimeError(tr('{p0}: response exceeds 2 MiB', p0=f'{query.label}'))
     text = body.decode("utf-8", errors="replace")
     try:
         result: object = json.loads(text)

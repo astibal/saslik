@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import os
 import re
@@ -24,7 +26,7 @@ def _run(command: list[str], *, input_text: str | None = None, tolerate: bool = 
     )
     if result.returncode and not tolerate:
         detail = (result.stderr or "").strip()
-        raise RuntimeError(detail or f"Příkaz selhal ({result.returncode}): {' '.join(command)}")
+        raise RuntimeError(detail or tr('Command failed ({p1}): {p3}', p1=f'{result.returncode}', p3=f"{' '.join(command)}"))
     return result
 
 
@@ -56,7 +58,7 @@ def apply_starting_template(lab: Path, template: str = "spider-sift") -> bool:
         "proxy": ("false", "false", "false"),
     }
     if template not in template_values:
-        raise RuntimeError(f"Neznámá počáteční šablona: {template}")
+        raise RuntimeError(tr('Unknown initial template: {p1}', p1=f'{template}'))
     webhook, sift, content_webhook = template_values[template]
     webhook_match = re.search(r"(\bwebhook\s*=\s*\{)(.*?)(\n\s*\}(?:;)?)", updated, re.I | re.S)
     if webhook_match:
@@ -114,7 +116,7 @@ def _host_ipv4_addresses(runtime: WorkspaceRuntime) -> list[str]:
 
 def namespace_up(runtime: WorkspaceRuntime) -> None:
     if not Path(f"/run/netns/{runtime.namespace}").exists():
-        raise RuntimeError(f"Saslik workspace neběží: chybí namespace {runtime.namespace}.")
+        raise RuntimeError(tr('Saslik workspace is not running: namespace {p1} is missing.', p1=f'{runtime.namespace}'))
     namespace_down(runtime)
     _run(["ip", "-n", runtime.namespace, "rule", "add", "pref", "100", "fwmark", "1/1", "lookup", "100"])
     _run(["ip", "-n", runtime.namespace, "route", "add", "local", "0.0.0.0/0", "dev", "lo", "table", "100"])
@@ -145,9 +147,9 @@ table inet {runtime.namespace_nft_table} {{
 
 def routing_up(uid: int, runtime: WorkspaceRuntime) -> None:
     if not Path(f"/run/netns/{runtime.namespace}").exists():
-        raise RuntimeError(f"Saslik workspace neběží: chybí namespace {runtime.namespace}.")
+        raise RuntimeError(tr('Saslik workspace is not running: namespace {p1} is missing.', p1=f'{runtime.namespace}'))
     if not Path(f"/sys/class/net/{runtime.host_interface}").exists():
-        raise RuntimeError(f"Saslik workspace neběží: chybí ingress rozhraní {runtime.host_interface}.")
+        raise RuntimeError(tr('Saslik workspace is not running: ingress interface {p1} is missing.', p1=f'{runtime.host_interface}'))
     # iproute2 returns exit status 2 when a numeric table has never existed.
     # For an idempotent "up" that is the normal empty state, not an error.
     probe = _run(["ip", "route", "show", "table", runtime.route_table],
@@ -155,7 +157,7 @@ def routing_up(uid: int, runtime: WorkspaceRuntime) -> None:
     existing = probe.stdout.strip() if probe.returncode == 0 else ""
     expected = f"default via {runtime.namespace_address} dev {runtime.host_interface}"
     if existing and existing != expected:
-        raise RuntimeError(f"Policy-routing tabulku {runtime.route_table} už používá jiná aplikace.")
+        raise RuntimeError(tr('Policy-routing table {p1} is already used by another application.', p1=f'{runtime.route_table}'))
     routing_down(runtime)
 
     _run(["ip", "route", "add", "table", runtime.route_table, "default", "via",
@@ -185,8 +187,8 @@ def routing_status(runtime: WorkspaceRuntime) -> int:
     ).returncode == 0
     print(f"host policy routing: {'up' if host else 'down'}")
     print(f"namespace TPROXY:   {'up' if namespace else 'down'}")
-    print("scope:              current user, public IPv4 TCP/UDP")
-    print("IPv6:               untouched")
+    print(tr('scope:              current user, public IPv4 TCP/UDP'))
+    print(tr('IPv6:               untouched'))
     return 0 if host and namespace else 1
 
 
@@ -195,7 +197,7 @@ def _root(action: str, lab: Path, uid: int, runtime: WorkspaceRuntime) -> int:
         config = active_config(lab / "state", required=True)
         if (config.suffix != ".cftar" and
                 not re.search(r"\baccept_tproxy\s*=\s*true", config.read_text(), re.I)):
-            raise RuntimeError("TPROXY není v konfiguraci aktivní; restartuj nejprve Saslik lab.")
+            raise RuntimeError(tr('TPROXY is not enabled in the configuration; restart the Saslik lab first.'))
         try:
             routing_up(uid, runtime) if action == "up" else namespace_up(runtime)
         except Exception:
@@ -203,11 +205,11 @@ def _root(action: str, lab: Path, uid: int, runtime: WorkspaceRuntime) -> int:
             # policy rule behind when a later nft/ip command fails.
             routing_down(runtime)
             raise
-        print("Saslik routing je zapnutý." if action == "up" else "Namespace TPROXY je zapnuté.")
+        print(tr('Saslik routing is enabled.') if action == "up" else tr('Namespace TPROXY is enabled.'))
         return 0
     if action == "down":
         routing_down(runtime)
-        print("Saslik routing je vypnutý.")
+        print(tr('Saslik routing is disabled.'))
         return 0
     return routing_status(runtime)
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import hashlib
 import ipaddress
 import json
@@ -67,7 +69,7 @@ def subject_names(host: str, extra_ips=()) -> tuple[list[str], list[str]]:
         try:
             address = ipaddress.ip_address(str(value))
         except ValueError as exc:
-            raise ValueError(f"Neplatná dodatečná portal IP: {value}") from exc
+            raise ValueError(tr('Invalid additional portal IP: {p1}', p1=f'{value}')) from exc
         if not address.is_unspecified:
             ips.add(str(address))
     return sorted(value for value in dns if value), sorted(ips)

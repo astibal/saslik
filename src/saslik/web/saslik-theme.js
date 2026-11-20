@@ -3,20 +3,21 @@ const SASLIK_PALETTES = {"version":1,"palettes":[{"id":"grill","name":"Grill","m
 /* Shared Saslik appearance contract v1. Distributed verbatim; edit the canonical source. */
 (() => {
   'use strict';
+  const SaslikI18n = globalThis.SaslikI18n || {t: source => source, template: (parts, ...values) => parts.reduce((text, part, i) => text + part + (values[i] ?? ''), '')};
   const fallback = SASLIK_PALETTES;
   const tokenNames = Object.keys(fallback.palettes[0].modes.dark);
   const key = 'saslik.appearance.v1';
   const hex = /^#(?:[a-f\d]{6}|[a-f\d]{8})$/i;
   function validateCatalog(value) {
-    if (!value || value.version !== 1 || !Array.isArray(value.palettes) || !value.palettes.length || value.palettes.length > 32) throw Error('Invalid palette catalog (version 1 required)');
+    if (!value || value.version !== 1 || !Array.isArray(value.palettes) || !value.palettes.length || value.palettes.length > 32) throw Error(SaslikI18n.t("Invalid palette catalog (version 1 required)"));
     const ids = new Set();
     const palettes = value.palettes.map(p => {
-      if (!p || !/^[a-z][a-z0-9-]{0,47}$/.test(p.id) || ids.has(p.id) || typeof p.name !== 'string' || !p.name.trim() || p.name.length > 64) throw Error('Invalid palette identity');
+      if (!p || !/^[a-z][a-z0-9-]{0,47}$/.test(p.id) || ids.has(p.id) || typeof p.name !== 'string' || !p.name.trim() || p.name.length > 64) throw Error(SaslikI18n.t("Invalid palette identity"));
       ids.add(p.id);
       const modes = {};
       for (const mode of ['dark','light']) {
         const t = p.modes?.[mode];
-        if (!t || Object.keys(t).length !== tokenNames.length || tokenNames.some(k => typeof t[k] !== 'string' || !hex.test(t[k]))) throw Error(`Incomplete or invalid ${p.id}/${mode} tokens`);
+        if (!t || Object.keys(t).length !== tokenNames.length || tokenNames.some(k => typeof t[k] !== 'string' || !hex.test(t[k]))) throw Error(SaslikI18n.template`Incomplete or invalid ${p.id}/${mode} tokens`);
         modes[mode] = Object.fromEntries(tokenNames.map(k => [k,t[k]]));
       }
       return {id:p.id,name:p.name,modes};
@@ -24,8 +25,8 @@ const SASLIK_PALETTES = {"version":1,"palettes":[{"id":"grill","name":"Grill","m
     return {version:1,palettes};
   }
   function validatePreference(value) {
-    if (!value || value.version !== 1 || !['dark','light','system'].includes(value.mode) || !/^[a-z][a-z0-9-]{0,47}$/.test(value.palette)) throw Error('Invalid appearance preference');
-    if (value.source !== undefined && !['bundled','custom'].includes(value.source)) throw Error('Invalid palette source');
+    if (!value || value.version !== 1 || !['dark','light','system'].includes(value.mode) || !/^[a-z][a-z0-9-]{0,47}$/.test(value.palette)) throw Error(SaslikI18n.t("Invalid appearance preference"));
+    if (value.source !== undefined && !['bundled','custom'].includes(value.source)) throw Error(SaslikI18n.t("Invalid palette source"));
     return {version:1,palette:value.palette,mode:value.mode,source:value.source||'bundled',catalog:value.catalog ? validateCatalog(value.catalog) : null};
   }
   function resolve(pref, catalog, systemDark=true) {
@@ -74,20 +75,20 @@ const SASLIK_PALETTES = {"version":1,"palettes":[{"id":"grill","name":"Grill","m
     try {if(local)localStorage.setItem(localKey,JSON.stringify(valid));else{localStorage.removeItem(localKey);localStorage.setItem(key,JSON.stringify(valid));}} catch {persisted=false;}
     persistAppearance(valid);
     apply();
-    if(status)status.textContent=persisted?'Saved / Uloženo':'Applied for this tab; browser storage is unavailable.';
+    if(status)status.textContent=persisted?SaslikI18n.t("Saved"):SaslikI18n.t("Applied for this tab; browser storage is unavailable.");
   }
   async function reload(quiet=false) {
     const response=await fetch(catalogURL,{cache:'no-store',signal:AbortSignal.timeout(5000)});
-    if(!response.ok)throw Error(`Palette reload failed (${response.status})`);
-    const text=await response.text();if(text.length>131072)throw Error('Palette catalog exceeds 128 KiB');
+    if(!response.ok)throw Error(SaslikI18n.template`Palette reload failed (${response.status})`);
+    const text=await response.text();if(text.length>131072)throw Error(SaslikI18n.t("Palette catalog exceeds 128 KiB"));
     const catalog=validateCatalog(JSON.parse(text));
     const pref=own||shared;
     if(quiet&&pref.source==='custom')return;
-    if(!catalog.palettes.some(p=>p.id===pref.palette))throw Error('Selected palette is missing; current appearance was retained');
+    if(!catalog.palettes.some(p=>p.id===pref.palette))throw Error(SaslikI18n.t("Selected palette is missing; current appearance was retained"));
     bundled=catalog;
     if(JSON.stringify(pref.catalog)!==JSON.stringify(catalog)||pref.source==='custom')save({...pref,catalog,source:'bundled'});
     else apply();
-    if(!quiet&&status)status.textContent='Palettes reloaded / Palety načteny';
+    if(!quiet&&status)status.textContent=SaslikI18n.t("Palettes reloaded");
   }
   function syncUI() {
     const pref=own||shared,catalog=pref.catalog||bundled;
@@ -96,26 +97,26 @@ const SASLIK_PALETTES = {"version":1,"palettes":[{"id":"grill","name":"Grill","m
   }
   function el(tag,text) {const n=document.createElement(tag);if(text)n.textContent=text;return n;}
   function ui() {
-    const launcher=el('button');launcher.id='saslik-appearance-open';launcher.type='button';launcher.title='Appearance / Vzhled';launcher.setAttribute('aria-label',launcher.title);
+    const launcher=el('button');launcher.id='saslik-appearance-open';launcher.type='button';launcher.title=SaslikI18n.t("Appearance");launcher.setAttribute('aria-label',launcher.title);
     dialog=el('dialog');dialog.id='saslik-appearance';
-    const title=el('h2','Appearance / Vzhled');title.id='saslik-appearance-title';dialog.setAttribute('aria-labelledby',title.id);
-    const close=el('button','×');close.type='button';close.setAttribute('aria-label','Close / Zavřít');close.className='st-close';close.onclick=()=>dialog.close();
+    const title=el('h2',SaslikI18n.t("Appearance"));title.id='saslik-appearance-title';dialog.setAttribute('aria-labelledby',title.id);
+    const close=el('button','×');close.type='button';close.setAttribute('aria-label',SaslikI18n.t("Close"));close.className='st-close';close.onclick=()=>dialog.close();
     dialog.append(title,close);
     function select(label,options) {const l=el('label',label),s=el('select');for(const [v,t] of options)s.add(new Option(t,v));l.append(s);dialog.append(l);return s;}
-    scopeSelect=select('Scope / Rozsah',[['shared','Shared with Saslik / Společné'],['local','Only this application / Jen tato aplikace']]);
-    paletteSelect=select('Palette / Paleta',[]);
-    modeSelect=select('Mode / Režim',[['dark','Dark / Tmavý'],['light','Light / Světlý'],['system','System / Systém']]);
+    scopeSelect=select(SaslikI18n.t("Scope"),[['shared',SaslikI18n.t("Shared with Saslik")],['local',SaslikI18n.t("Only this application")]]);
+    paletteSelect=select(SaslikI18n.t("Palette"),[]);
+    modeSelect=select(SaslikI18n.t("Mode"),[['dark',SaslikI18n.t("Dark")],['light',SaslikI18n.t("Light")],['system',SaslikI18n.t("System")]]);
     scopeSelect.onchange=()=>{if(scopeSelect.value==='shared'){own=null;try{localStorage.removeItem(localKey);}catch{}shared=read(key)||shared;persistAppearance(shared);apply();}else save({...shared},true);};
     const update=()=>save({...own||shared,palette:paletteSelect.value,mode:modeSelect.value});
     paletteSelect.onchange=update;modeSelect.onchange=update;
     const actions=el('div');actions.className='st-actions';
     const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;actions.append(b);};
-    button('Reload / Načíst soubor',()=>reload().catch(e=>status.textContent=e.message));
-    button('Export JSON',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify((own||shared).catalog||bundled,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='saslik-palettes.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
-    button('Reset / Výchozí',()=>save(initial));
-    const label=el('label','Import JSON'),file=el('input');file.type='file';file.accept='.json,application/json';label.append(file);
-    file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>131072)throw Error('Palette catalog exceeds 128 KiB');const catalog=validateCatalog(JSON.parse(await f.text()));const pref=own||shared;save({...pref,catalog,source:'custom',palette:catalog.palettes.some(p=>p.id===pref.palette)?pref.palette:catalog.palettes[0].id});}catch(e){status.textContent=e.message;}finally{file.value='';}};
-    const note=el('p','Shared selection applies to applications at the same web address. Separate servers can import the same JSON. / Společná volba platí pro aplikace na stejné webové adrese.');
+    button(SaslikI18n.t("Reload"),()=>reload().catch(e=>status.textContent=e.message));
+    button(SaslikI18n.t("Export JSON"),()=>{const url=URL.createObjectURL(new Blob([JSON.stringify((own||shared).catalog||bundled,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='saslik-palettes.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+    button(SaslikI18n.t("Reset"),()=>save(initial));
+    const label=el('label',SaslikI18n.t("Import JSON")),file=el('input');file.type='file';file.accept='.json,application/json';label.append(file);
+    file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>131072)throw Error(SaslikI18n.t("Palette catalog exceeds 128 KiB"));const catalog=validateCatalog(JSON.parse(await f.text()));const pref=own||shared;save({...pref,catalog,source:'custom',palette:catalog.palettes.some(p=>p.id===pref.palette)?pref.palette:catalog.palettes[0].id});}catch(e){status.textContent=e.message;}finally{file.value='';}};
+    const note=el('p',SaslikI18n.t("Shared selection applies to applications at the same web address. Separate servers can import the same JSON."));
     status=el('p');status.setAttribute('role','status');
     dialog.append(actions,label,note,status);
     const host=app==='saslik'?(document.querySelector('main>header .header-state')||document.querySelector('main>header')):document.querySelector(app==='fabric'?'.sidebar-bottom':'body>header,.topbar');

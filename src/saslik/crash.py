@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import json
 import os
@@ -114,12 +116,12 @@ def collect(lab: Path, component: str, unit: str, pid: int | None = None,
 
 def diagnose_smithproxy(lab: Path, instance: str, signal_number: int) -> Path:
     if signal_number not in {signals.SIGKILL, signals.SIGSEGV}:
-        raise ValueError("Only SIGKILL and SIGSEGV are supported.")
+        raise ValueError(tr('Only SIGKILL and SIGSEGV are supported.'))
     from .runtime import WorkspaceRuntime
     unit = WorkspaceRuntime.for_workspace(lab, instance).unit_name("smithproxy")
     show = _run(["systemctl", "show", unit, "--property=MainPID", "--value"], timeout=10).strip()
     if not show.isdigit() or int(show) <= 0:
-        raise RuntimeError("Smithproxy is not running.")
+        raise RuntimeError(tr('Smithproxy is not running.'))
     pid = int(show)
     marker = lab / "state/crashes/.diagnostic-in-progress"
     marker.parent.mkdir(parents=True, exist_ok=True)
@@ -148,7 +150,7 @@ def diagnose_smithproxy(lab: Path, instance: str, signal_number: int) -> Path:
     finally:
         marker.unlink(missing_ok=True)
     if report is None:
-        raise RuntimeError("Crash report was not created.")
+        raise RuntimeError(tr('Crash report was not created.'))
     return report
 
 

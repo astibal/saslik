@@ -13,7 +13,7 @@ class TunnelDistributionTests(unittest.TestCase):
             self.assertEqual("development-override", licensing.tunnel_features()["tuntom_license"])
 
     def test_plain_http_download_routes_select_architecture(self):
-        handler = Mock(path="/downloads/tuntom-linux-amd64.deb")
+        handler = Mock(path="/downloads/tuntom-linux-amd64.deb", headers={})
         Handler.do_GET(handler)
         handler._tuntom_download.assert_called_once_with("amd64")
         handler._skewer_download.assert_not_called()

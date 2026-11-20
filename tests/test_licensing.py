@@ -52,7 +52,7 @@ class LicensingTests(unittest.TestCase):
     def test_unavailable_daemon_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "missing.sock"
-            with self.assertRaisesRegex(LicensingError, "není dostupná"):
+            with self.assertRaisesRegex(LicensingError, "is unavailable"):
                 license_grant("component.demo", "demo", socket_path=path)
 
     def test_environment_selects_socket(self):
@@ -76,7 +76,7 @@ class LicensingTests(unittest.TestCase):
 
     def test_report_rejects_unknown_rows(self):
         path, _ = self.serve("OK\nSECRET\tmust-not-pass")
-        with self.assertRaisesRegex(LicensingError, "neplatný řádek"):
+        with self.assertRaisesRegex(LicensingError, "invalid report line"):
             licensing_report(socket_path=path)
 
     def test_install_issuer_sends_utf8_byte_size_and_pem(self):

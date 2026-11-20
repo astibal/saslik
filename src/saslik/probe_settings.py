@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import json
 import os
 import re
@@ -31,16 +33,16 @@ def settings_path(root: Path) -> Path:
 def validate(target: object, enabled: object, interval: object) -> dict[str, object]:
     hostname = str(target).strip().rstrip(".").lower()
     if not HOSTNAME.fullmatch(hostname):
-        raise ValueError("Testovací hostname není platné DNS jméno.")
+        raise ValueError(tr('Test hostname is not a valid DNS name.'))
     if not isinstance(enabled, bool):
-        raise ValueError("Přepínač pravidelného testování není platný.")
+        raise ValueError(tr('Invalid periodic testing switch.'))
     try:
         seconds = int(interval)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Interval testování musí být celé číslo.") from exc
+        raise ValueError(tr('Test interval must be an integer.')) from exc
     if not MIN_INTERVAL <= seconds <= MAX_INTERVAL:
         raise ValueError(
-            f"Interval testování musí být {MIN_INTERVAL}–{MAX_INTERVAL} sekund.")
+            tr('Test interval must be {p1}–{p3} seconds.', p1=f'{MIN_INTERVAL}', p3=f'{MAX_INTERVAL}'))
     return {"target": hostname, "enabled": enabled, "interval": seconds}
 
 

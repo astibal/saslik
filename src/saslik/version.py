@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import json
 import os
 import re
@@ -42,7 +44,7 @@ def _git_status(root: Path, version: str) -> dict[str, str]:
         return {"state": "detached", "detail": f"source · {version} · detached HEAD",
                 "mode": "source", "version": version}
     if _run_git(root, "status", "--porcelain").stdout.strip():
-        return {"state": "dirty", "detail": f"source · {branch} · lokální změny",
+        return {"state": "dirty", "detail": tr('source · {p1} · local changes', p1=f'{branch}'),
                 "mode": "source", "version": version}
     tracking = "refs/saslik/self-status"
     _run_git(root, "fetch", "--quiet", "--no-write-fetch-head", "origin",
@@ -50,15 +52,15 @@ def _git_status(root: Path, version: str) -> dict[str, str]:
     head = _run_git(root, "rev-parse", "HEAD").stdout.strip()
     remote = _run_git(root, "rev-parse", tracking).stdout.strip()
     if head == remote:
-        state, label = "current", "aktuální"
+        state, label = "current", tr('up to date')
     elif _run_git(root, "merge-base", "--is-ancestor", "HEAD", tracking,
                   check=False).returncode == 0:
-        state, label = "behind", "je dostupná novější verze"
+        state, label = "behind", tr('a newer version is available')
     elif _run_git(root, "merge-base", "--is-ancestor", tracking, "HEAD",
                   check=False).returncode == 0:
-        state, label = "ahead", "lokálně napřed"
+        state, label = "ahead", tr('locally ahead')
     else:
-        state, label = "diverged", "větev se rozešla"
+        state, label = "diverged", tr('branch has diverged')
     return {"state": state, "detail": f"source · {branch} · {label}",
             "mode": "source", "version": version}
 
@@ -75,7 +77,7 @@ def _package_status(version: str) -> dict[str, str]:
     behind = _version_key(version) < _version_key(latest)
     return {
         "state": "behind" if behind else "current",
-        "detail": f"pip · {version}" + (f" → {latest}" if behind else " · aktuální"),
+        "detail": f"pip · {version}" + (f" → {latest}" if behind else tr(' · up to date')),
         "mode": "pip", "version": version, "latest": latest,
     }
 

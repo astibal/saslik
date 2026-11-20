@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import ipaddress
 import os
@@ -46,27 +48,27 @@ def acquire_privileges() -> SudoLease:
     """Acquire and maintain one sudo ticket for the foreground lifetime."""
     if os.geteuid() == 0:
         return SudoLease(False)
-    print("Saslik potřebuje sudo pro network namespace, rozhraní a routování.")
-    print("Teď si jednou vyžádá heslo; jednotlivé akce už poběží bez dalších dotazů.")
+    print(tr('Saslik needs sudo for network namespaces, interfaces and routing.'))
+    print(tr('It will ask for your password once; individual actions will run without further prompts.'))
     try:
         subprocess.run(["sudo", "-v"], check=True)
     except FileNotFoundError as exc:
-        raise RuntimeError("Příkaz sudo není nainstalovaný.") from exc
+        raise RuntimeError(tr('sudo is not installed.')) from exc
     except subprocess.CalledProcessError as exc:
-        raise RuntimeError("Sudo oprávnění se nepodařilo získat.") from exc
+        raise RuntimeError(tr('Failed to obtain sudo privileges.')) from exc
     return SudoLease(True).start()
 
 
 def parser() -> argparse.ArgumentParser:
-    value = argparse.ArgumentParser(prog="saslik", description="Smithproxy + Spider + Sift micro-launcher")
-    value.add_argument("-i", "--instance", help="pojmenovaný workspace (default: naposledy použitý)")
+    value = argparse.ArgumentParser(prog="saslik", description=tr('Smithproxy + Spider + Sift micro-launcher'))
+    value.add_argument("-i", "--instance", help=tr('named workspace (default: last used)'))
     value.add_argument("--devel", action="store_true",
-                       help="zpřístupnit vývojářské nástroje včetně patchování zdrojů")
+                       help=tr('enable developer tools including source patching'))
     egress = value.add_mutually_exclusive_group()
-    egress.add_argument("--pasta", action="store_true", help="použít pasta egress místo NAT")
-    egress.add_argument("--egress", choices=("nat", "pasta"), help="přepsat egress režim instance")
+    egress.add_argument("--pasta", action="store_true", help=tr('use pasta egress instead of NAT'))
+    egress.add_argument("--egress", choices=("nat", "pasta"), help=tr('override the instance egress mode'))
     sub = value.add_subparsers(dest="command")
-    web = sub.add_parser("web", help="spustit lokální web")
+    web = sub.add_parser("web", help=tr('start the local web UI'))
     web.add_argument("--host", default=os.environ.get("SASLIK_WEB_HOST", "127.0.0.1"))
     web.add_argument("--port", type=int, default=8765)
     for name in ("start", "reset", "fetch"):

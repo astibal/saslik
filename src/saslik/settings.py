@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import ipaddress
 import json
 import os
@@ -9,21 +11,21 @@ from pathlib import Path
 
 
 GRETOM_SETTINGS = {
-    "gretom_prefix": {"label": "Prefix souborů", "default": "gretom", "kind": "prefix",
-                      "description": "Doplní se workspace, ID běhu a čas capture."},
-    "gretom_interface": {"label": "Síťové rozhraní", "default": "auto", "kind": "interface",
-                         "description": "auto = hostitelský konec rozhraní tohoto workspace."},
-    "gretom_rotate_seconds": {"label": "Rotace po sekundách", "default": 60, "kind": "integer",
-                              "min": 0, "max": 86400, "description": "0 vypne časový limit. Kontroluje se při příchodu paketu."},
-    "gretom_rotate_mib": {"label": "Rotace po MiB", "default": 64, "kind": "integer",
-                          "min": 0, "max": 1048576, "description": "0 vypne velikostní limit."},
-    "gretom_rotate_packets": {"label": "Rotace po paketech", "default": 0, "kind": "integer",
-                              "min": 0, "max": 2147483647, "description": "0 vypne limit počtu paketů."},
-    "gretom_midnight": {"label": "Rotovat po půlnoci", "default": False,
-                        "description": "Při příštím paketu v půlnoční hodině, pokud je soubor starší než hodinu."},
-    "gretom_rotation_time": {"label": "Čas uzavření v názvu", "default": True},
-    "gretom_verbose": {"label": "Podrobné logování", "default": False,
-                       "description": "Výpis pro každý paket; zapínej jen při diagnostice."},
+    "gretom_prefix": {"label": tr('File prefix'), "default": "gretom", "kind": "prefix",
+                      "description": tr('Workspace, run ID and capture time will be appended.')},
+    "gretom_interface": {"label": tr('Network interface'), "default": "auto", "kind": "interface",
+                         "description": tr("auto = the host end of this workspace's interface.")},
+    "gretom_rotate_seconds": {"label": tr('Rotate after seconds'), "default": 60, "kind": "integer",
+                              "min": 0, "max": 86400, "description": tr('0 disables the time limit. Checked when a packet arrives.')},
+    "gretom_rotate_mib": {"label": tr('Rotate after MiB'), "default": 64, "kind": "integer",
+                          "min": 0, "max": 1048576, "description": tr('0 disables the size limit.')},
+    "gretom_rotate_packets": {"label": tr('Rotate after packets'), "default": 0, "kind": "integer",
+                              "min": 0, "max": 2147483647, "description": tr('0 disables the packet count limit.')},
+    "gretom_midnight": {"label": tr('Rotate after midnight'), "default": False,
+                        "description": tr('On the next packet during the midnight hour, if the file is older than one hour.')},
+    "gretom_rotation_time": {"label": tr('Closing time in filename'), "default": True},
+    "gretom_verbose": {"label": tr('Verbose logging'), "default": False,
+                       "description": tr('Output for every packet; enable only for diagnostics.')},
 }
 
 
@@ -40,7 +42,7 @@ def validate_gretom_setting(key: str, value: object) -> object:
     else:
         valid = type(value) is bool
     if not valid:
-        raise ValueError(f"Neplatná hodnota: {definition['label']}")
+        raise ValueError(tr('Invalid value: {p1}', p1=f"{definition['label']}"))
     return value
 
 
@@ -53,29 +55,29 @@ def gretom_settings(lab: Path) -> dict[str, object]:
 SETTINGS = {
     **{key: {**definition, "secret": False, "component": "gretom"}
        for key, definition in GRETOM_SETTINGS.items()},
-    "source_gretom": {"label": "GRE Tom source", "secret": False, "default": "src", "choices": ("src",)},
-    "ref_gretom": {"label": "GRE Tom branch / ref", "secret": False, "default": "main"},
+    "source_gretom": {"label": tr('GRE Tom source'), "secret": False, "default": "src", "choices": ("src",)},
+    "ref_gretom": {"label": tr('GRE Tom branch / ref'), "secret": False, "default": "main"},
     "restart_gretom": {"label": "GRE Tom", "secret": False, "default": True},
     "api_allow_host_networks": {
-        "label": "Host-connected networks", "secret": False, "default": True,
+        "label": tr('Host-connected networks'), "secret": False, "default": True,
     },
     "api_allow_tuntom": {
-        "label": "Authenticated Tuntom clients", "secret": False, "default": False,
+        "label": tr('Authenticated Tuntom clients'), "secret": False, "default": False,
     },
     "api_allowed_prefixes": {
-        "label": "Additional trusted networks", "secret": False, "default": "",
+        "label": tr('Additional trusted networks'), "secret": False, "default": "",
         "kind": "networks", "multiline": True,
     },
-    "source_tuntom": {"label": "Tuntom source", "secret": False, "default": "src", "choices": ("src",)},
-    "ref_tuntom": {"label": "Tuntom branch / ref", "secret": False, "default": "main"},
+    "source_tuntom": {"label": tr('Tuntom source'), "secret": False, "default": "src", "choices": ("src",)},
+    "ref_tuntom": {"label": tr('Tuntom branch / ref'), "secret": False, "default": "main"},
     "ipinfo_token": {
         "label": "ipinfo.io API token",
-        "description": "Geolokační enrichment v Capeře a databázi Loredu.",
+        "description": tr('Geolocation enrichment in Capera and the Lored database.'),
         "secret": True,
     },
     "license_issuer_key": {
-        "label": "Licenční veřejný klíč",
-        "description": "Ed25519 public key vydavatele licencí.",
+        "label": tr('Licensing public key'),
+        "description": tr("License issuer's Ed25519 public key."),
         "secret": True,
         "multiline": True,
     },
@@ -83,29 +85,29 @@ SETTINGS = {
     "restart_spider": {"label": "Spider", "secret": False, "default": True},
     "restart_sift": {"label": "Sift", "secret": False, "default": True},
     "restart_pcap_viewer": {"label": "Capera Capture Viewer", "secret": False, "default": True},
-    "restart_pcap_storage": {"label": "Capture storage", "secret": False, "default": True},
+    "restart_pcap_storage": {"label": tr('Capture storage'), "secret": False, "default": True},
     "restart_lored": {"label": "Lored", "secret": False, "default": True},
     "restart_smithproxy_gui": {"label": "Smithproxy GUI", "secret": False, "default": True},
-    "debug_build": {"label": "Debug build", "secret": False, "default": False},
-    "collect_coredumps": {"label": "Uložit core dump", "secret": False, "default": True},
-    "collect_backtraces": {"label": "Vygenerovat backtrace", "secret": False, "default": True},
-    "source_smithproxy": {"label": "Smithproxy source", "secret": False, "default": "src", "choices": ("src", "bin")},
-    "ref_smithproxy": {"label": "Smithproxy branch / ref", "secret": False, "default": "master"},
-    "source_spider": {"label": "Spider source", "secret": False, "default": "src", "choices": ("src", "bin")},
-    "ref_spider": {"label": "Spider branch / ref", "secret": False, "default": "main"},
-    "source_sift": {"label": "Sift source", "secret": False, "default": "src", "choices": ("src", "bin")},
-    "ref_sift": {"label": "Sift branch / ref", "secret": False, "default": "main"},
-    "source_pcap_viewer": {"label": "Capera source", "secret": False, "default": "src", "choices": ("src", "bin")},
-    "ref_pcap_viewer": {"label": "Capera branch / ref", "secret": False, "default": "feature/capture-metadata"},
-    "source_lored": {"label": "Lored source", "secret": False, "default": "src", "choices": ("src", "bin")},
-    "ref_lored": {"label": "Lored branch / ref", "secret": False, "default": "main"},
-    "source_smithproxy_gui": {"label": "Smithproxy GUI source", "secret": False,
+    "debug_build": {"label": tr('Debug build'), "secret": False, "default": False},
+    "collect_coredumps": {"label": tr('Save core dump'), "secret": False, "default": True},
+    "collect_backtraces": {"label": tr('Generate backtrace'), "secret": False, "default": True},
+    "source_smithproxy": {"label": tr('Smithproxy source'), "secret": False, "default": "src", "choices": ("src", "bin")},
+    "ref_smithproxy": {"label": tr('Smithproxy branch / ref'), "secret": False, "default": "master"},
+    "source_spider": {"label": tr('Spider source'), "secret": False, "default": "src", "choices": ("src", "bin")},
+    "ref_spider": {"label": tr('Spider branch / ref'), "secret": False, "default": "main"},
+    "source_sift": {"label": tr('Sift source'), "secret": False, "default": "src", "choices": ("src", "bin")},
+    "ref_sift": {"label": tr('Sift branch / ref'), "secret": False, "default": "main"},
+    "source_pcap_viewer": {"label": tr('Capera source'), "secret": False, "default": "src", "choices": ("src", "bin")},
+    "ref_pcap_viewer": {"label": tr('Capera branch / ref'), "secret": False, "default": "feature/capture-metadata"},
+    "source_lored": {"label": tr('Lored source'), "secret": False, "default": "src", "choices": ("src", "bin")},
+    "ref_lored": {"label": tr('Lored branch / ref'), "secret": False, "default": "main"},
+    "source_smithproxy_gui": {"label": tr('Smithproxy GUI source'), "secret": False,
                               "default": "src", "choices": ("src",)},
-    "ref_smithproxy_gui": {"label": "Smithproxy GUI branch / ref", "secret": False,
+    "ref_smithproxy_gui": {"label": tr('Smithproxy GUI branch / ref'), "secret": False,
                            "default": "main"},
-    "source_keyway": {"label": "Smithproxy Keyway source", "secret": False,
+    "source_keyway": {"label": tr('Smithproxy Keyway source'), "secret": False,
                        "default": "src", "choices": ("src",)},
-    "ref_keyway": {"label": "Smithproxy Keyway branch / ref", "secret": False,
+    "ref_keyway": {"label": tr('Smithproxy Keyway branch / ref'), "secret": False,
                     "default": "main"},
 }
 
@@ -146,7 +148,7 @@ def public_settings(lab: Path) -> dict[str, dict[str, object]]:
 def update_settings(lab: Path, changes: dict[str, object]) -> None:
     unknown = set(changes) - set(SETTINGS)
     if unknown:
-        raise ValueError(f"Neznámé nastavení: {', '.join(sorted(unknown))}")
+        raise ValueError(tr('Unknown setting: {p1}', p1=f"{', '.join(sorted(unknown))}"))
     values = load_settings(lab)
     for key, raw_value in changes.items():
         if key in GRETOM_SETTINGS:
@@ -155,9 +157,9 @@ def update_settings(lab: Path, changes: dict[str, object]) -> None:
             value = str(raw_value).strip() if raw_value is not None else ""
             if "\0" in value or (not SETTINGS[key].get("multiline") and
                                    ("\n" in value or "\r" in value)):
-                raise ValueError(f"Neplatná hodnota nastavení: {key}")
+                raise ValueError(tr('Invalid setting value: {p1}', p1=f'{key}'))
             if len(value) > 64 * 1024:
-                raise ValueError(f"Nastavení je příliš dlouhé: {key}")
+                raise ValueError(tr('Setting is too long: {p1}', p1=f'{key}'))
             if value:
                 values[key] = value
             else:
@@ -165,12 +167,12 @@ def update_settings(lab: Path, changes: dict[str, object]) -> None:
         elif "choices" in SETTINGS[key]:
             value = str(raw_value).strip()
             if value not in SETTINGS[key]["choices"]:
-                raise ValueError(f"Neplatná hodnota nastavení: {key}")
+                raise ValueError(tr('Invalid setting value: {p1}', p1=f'{key}'))
             values[key] = value
         elif SETTINGS[key].get("kind") == "networks":
             raw = str(raw_value or "")
             if len(raw) > 8192 or "\0" in raw:
-                raise ValueError(f"Neplatná hodnota nastavení: {key}")
+                raise ValueError(tr('Invalid setting value: {p1}', p1=f'{key}'))
             networks = []
             for line in raw.splitlines():
                 candidate = line.strip()
@@ -179,7 +181,7 @@ def update_settings(lab: Path, changes: dict[str, object]) -> None:
                 try:
                     network = ipaddress.ip_network(candidate, strict=False)
                 except ValueError as exc:
-                    raise ValueError(f"Neplatný IP prefix: {candidate}") from exc
+                    raise ValueError(tr('Invalid IP prefix: {p1}', p1=f'{candidate}')) from exc
                 canonical = str(network)
                 if canonical not in networks:
                     networks.append(canonical)
@@ -187,13 +189,13 @@ def update_settings(lab: Path, changes: dict[str, object]) -> None:
         elif isinstance(SETTINGS[key].get("default"), str):
             value = str(raw_value).strip()
             if not value or len(value) > 200 or any(character in value for character in "\r\n\0"):
-                raise ValueError(f"Neplatná hodnota nastavení: {key}")
+                raise ValueError(tr('Invalid setting value: {p1}', p1=f'{key}'))
             if key.startswith("ref_") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", value):
-                raise ValueError(f"Neplatný Git ref: {value}")
+                raise ValueError(tr('Invalid Git ref: {p1}', p1=f'{value}'))
             values[key] = value
         else:
             if type(raw_value) is not bool:
-                raise ValueError(f"Nastavení {SETTINGS[key]['label']} musí být ano/ne.")
+                raise ValueError(tr('Setting {p1} must be yes/no.', p1=f"{SETTINGS[key]['label']}"))
             values[key] = raw_value
     path = settings_path(lab)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -216,14 +218,14 @@ def provision_settings(lab: Path, changes: dict[str, object]) -> None:
     current = load_settings(lab)
     unknown = set(changes) - set(SETTINGS)
     if unknown:
-        raise ValueError(f"Neznámé nastavení: {', '.join(sorted(unknown))}")
+        raise ValueError(tr('Unknown setting: {p1}', p1=f"{', '.join(sorted(unknown))}"))
     for key, raw_value in changes.items():
         if SETTINGS[key]["secret"]:
             if current.get(key):
-                raise ValueError(f"Nastavení {SETTINGS[key]['label']} už je uložené.")
+                raise ValueError(tr('Setting {p1} is already saved.', p1=f"{SETTINGS[key]['label']}"))
             value = str(raw_value).strip() if raw_value is not None else ""
             if not value:
-                raise ValueError(f"Hodnota {SETTINGS[key]['label']} nesmí být prázdná.")
+                raise ValueError(tr('Value {p1} must not be empty.', p1=f"{SETTINGS[key]['label']}"))
     update_settings(lab, changes)
 
 

@@ -127,6 +127,31 @@ class PortalSessionTests(unittest.TestCase):
         self.assertEqual(303, status)
         return headers["Set-Cookie"].split(";", 1)[0], headers["Set-Cookie"]
 
+    def test_language_assets_and_localized_auth_errors_are_public(self):
+        for asset in ('saslik-language.js', 'saslik-translations.js'):
+            status, _, data = self.request('GET', '/' + asset)
+            self.assertEqual(200, status)
+            self.assertIn(b'Saslik', data)
+        for language, expected in [('en', 'Authentication required'),
+                                   ('cs', 'Je vyžadováno přihlášení'),
+                                   ('fr', 'Authentication required')]:
+            status, _, data = self.request('GET', '/api/status',
+                                          headers={'Cookie': 'saslik_language=' + language})
+            self.assertEqual(401, status)
+            self.assertEqual(expected, json.loads(data)['error'])
+        status, _, data = self.request('GET', '/login', headers={'Cookie': 'saslik_language=cs'})
+        self.assertEqual(200, status)
+        self.assertIn('Převezmi svůj Saslik.', data.decode())
+        self.assertIn('Nové heslo', data.decode())
+
+    def test_connect_items_keep_stable_kinds_in_czech(self):
+        status, _, data = self.request('GET', '/api/connect',
+                                      headers={'Cookie': 'saslik_language=cs'})
+        self.assertEqual(200, status)
+        authority = next(item for item in json.loads(data)['items'] if item['kind'] == 'TRUST')
+        self.assertEqual('Certifikační autorita', authority['title'])
+        self.assertEqual('/connect/ca.pem', authority['url'])
+
     def test_first_access_claims_portal_and_accepts_session_cookie(self):
         status, headers, _ = self.request("GET", "/")
         self.assertEqual(303, status)

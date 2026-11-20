@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import fcntl
 import json
 import os
@@ -33,7 +35,7 @@ PERSISTENT_STATE = (
 def validate_instance_name(value: str) -> str:
     value = value.strip()
     if not NAME_RE.fullmatch(value) or value in {".", ".."}:
-        raise ValueError("Instance smí obsahovat jen písmena, čísla, tečku, _ a - (max. 48 znaků).")
+        raise ValueError(tr('Instance name may contain only letters, numbers, dots, _ and - (max. 48 characters).'))
     return value
 
 
@@ -83,15 +85,15 @@ class Instance:
             workspace_id = int(value.get("workspace_id", 0))
         egress = override_egress or stored
         if egress not in {"nat", "pasta"}:
-            raise ValueError("Egress musí být 'nat' nebo 'pasta'.")
+            raise ValueError(tr("Egress must be 'nat' or 'pasta'."))
         if workspace_id < 0 or workspace_id > 999:
-            raise ValueError("Workspace ID musí být 0 (nepřidělené) nebo 001–999.")
+            raise ValueError(tr('Workspace ID must be 0 (unassigned) or 001–999.'))
         return cls(name=name, egress=egress, workspace_id=workspace_id)
 
     @property
     def runtime_prefix(self) -> str:
         if not 1 <= self.workspace_id <= 999:
-            raise RuntimeError("Workspace ještě nemá přidělené runtime ID.")
+            raise RuntimeError(tr('Workspace has no runtime ID assigned yet.'))
         return f"ws-{self.workspace_id:03d}"
 
     @property
@@ -121,7 +123,7 @@ class Instance:
                 workspace_id = next((value for value in range(1, 1000)
                                      if value not in used), None)
                 if workspace_id is None:
-                    raise RuntimeError("Došla volná workspace ID (001–999).")
+                    raise RuntimeError(tr('No free workspace IDs remain (001–999).'))
                 # A command-line --pasta is a launch override, not a permanent
                 # mutation. Preserve an existing egress choice during migration.
                 path.write_text(
@@ -151,12 +153,12 @@ def rename_instance(old_name: str, new_name: str) -> None:
     old = Instance.load(old_name)
     new_name = validate_instance_name(new_name)
     if old_name == "default":
-        raise RuntimeError("Výchozí workspace 'default' nelze přejmenovat.")
+        raise RuntimeError(tr("Cannot rename the default workspace 'default'."))
     if old_name == new_name:
         return
     new = Instance.load(new_name)
     if new.config_dir.exists() or new.data_dir.exists():
-        raise RuntimeError(f"Workspace už existuje: {new_name}")
+        raise RuntimeError(tr('Workspace already exists: {p1}', p1=f'{new_name}'))
     moved_config = False
     try:
         if old.config_dir.exists():
@@ -176,9 +178,9 @@ def rename_instance(old_name: str, new_name: str) -> None:
 def delete_instance(name: str) -> None:
     instance = Instance.load(name)
     if name == "default":
-        raise RuntimeError("Výchozí workspace 'default' nelze smazat.")
+        raise RuntimeError(tr("Cannot delete the default workspace 'default'."))
     if not instance.config_dir.exists() and not instance.data_dir.exists():
-        raise RuntimeError(f"Workspace neexistuje: {name}")
+        raise RuntimeError(tr('Workspace does not exist: {p1}', p1=f'{name}'))
     for root in (instance.data_dir, instance.config_dir):
         if root.exists():
             shutil.rmtree(root)
@@ -225,10 +227,10 @@ def clone_instance(source_name: str, new_name: str,
     source = Instance.load(source_name)
     new_name = validate_instance_name(new_name)
     if source_name == new_name:
-        raise RuntimeError("Zdrojový a cílový workspace musí mít jiné jméno.")
+        raise RuntimeError(tr('Source and target workspace names must differ.'))
     target = Instance.load(new_name)
     if target.config_dir.exists() or target.data_dir.exists():
-        raise RuntimeError(f"Workspace už existuje: {new_name}")
+        raise RuntimeError(tr('Workspace already exists: {p1}', p1=f'{new_name}'))
 
     created_config = False
     created_data = False
@@ -268,14 +270,14 @@ def clone_instance(source_name: str, new_name: str,
         if dirty_sources is None:
             dirty_sources = source_changes(source.data_dir)
         elif any(name not in REPOSITORIES for name in dirty_sources):
-            raise RuntimeError("Klon obsahuje neznámý zdrojový strom.")
+            raise RuntimeError(tr('Clone contains an unknown source tree.'))
         if dirty_sources:
             target_sources = target.data_dir / "src"
             target_sources.mkdir(parents=True, exist_ok=True)
             created_data = True
             for name in dirty_sources:
                 if not (source.data_dir / "src" / name / ".git").exists():
-                    raise RuntimeError(f"Zdrojový strom pro klon neexistuje: {name}")
+                    raise RuntimeError(tr('Source tree for clone does not exist: {p1}', p1=f'{name}'))
                 shutil.copytree(source.data_dir / "src" / name,
                                 target_sources / name, symlinks=True)
             target_state = target.data_dir / "state"

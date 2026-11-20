@@ -1,3 +1,5 @@
+
+from .i18n import message as tr
 """Guardian-owned tunnel sessions; remote callers never choose root commands."""
 import threading
 
@@ -20,7 +22,7 @@ class TunnelSupervisor:
             slot = next((value for value in range(1, 256)
                          if value not in self.slots), None)
             if slot is None:
-                raise ValueError("No free tuntom endpoints")
+                raise ValueError(tr('No free tuntom endpoints'))
             self.slots.add(slot)
             return slot
 
@@ -47,7 +49,7 @@ class TunnelSupervisor:
     def request(self, target, payload):
         peer = payload.get("peer")
         if not isinstance(peer, str) or not peer.startswith("client-") or len(peer) > 128:
-            raise ValueError("Invalid tunnel peer")
+            raise ValueError(tr('Invalid tunnel peer'))
         action = payload.get("action")
         session = self.sessions.get(target)
         if action == "tunnel-revoke":
@@ -56,17 +58,17 @@ class TunnelSupervisor:
                 item.leases.release(peer)
             return {"ok": True}
         if action not in {"tunnel-open", "tunnel-heartbeat", "tunnel-close"}:
-            raise ValueError("Unknown tunnel operation")
+            raise ValueError(tr('Unknown tunnel operation'))
         if action != "tunnel-close":
             licensing.require_tuntom()
         if session is None:
             if action != "tunnel-open":
-                raise ValueError("Tunnel session expired")
+                raise ValueError(tr('Tunnel session expired'))
             session = self._new_session(target)
             self.sessions[target] = session
         key = bytes.fromhex(payload.get("psk", "")) if action == "tunnel-open" else b""
         if action == "tunnel-open" and len(key) != 32:
-            raise ValueError("Invalid tunnel credential")
+            raise ValueError(tr('Invalid tunnel credential'))
         return session.request(peer, payload, key)
 
     def expire(self):
@@ -97,4 +99,4 @@ class TunnelSupervisor:
             if not session.leases.leases:
                 del self.sessions[key]
         if errors:
-            raise RuntimeError("Tunnel teardown incomplete; endpoint IDs remain reserved") from errors[0]
+            raise RuntimeError(tr('Tunnel teardown incomplete; endpoint IDs remain reserved')) from errors[0]

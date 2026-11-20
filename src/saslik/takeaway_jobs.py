@@ -1,6 +1,8 @@
 """Persistent, low-priority Takeaway export jobs."""
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import json
 import os
@@ -30,7 +32,7 @@ def source_checkout() -> Path:
     for candidate in candidates:
         if (candidate / "scripts/build-takeaway-linux.sh").is_file():
             return candidate.resolve()
-    raise RuntimeError("Zdrojový strom Saslíku pro Takeaway není dostupný.")
+    raise RuntimeError(tr('Saslik source tree for Takeaway is unavailable.'))
 
 
 def jobs_root(data_root: Path) -> Path:
@@ -75,9 +77,9 @@ def create_job(data_root: Path, workspaces: list[str]) -> dict:
     try:
         names = [validate_instance_name(name) for name in names]
     except ValueError as exc:
-        raise ValueError("Vyber alespoň jeden platný workspace.") from exc
+        raise ValueError(tr('Select at least one valid workspace.')) from exc
     if not names:
-        raise ValueError("Vyber alespoň jeden platný workspace.")
+        raise ValueError(tr('Select at least one valid workspace.'))
     job_id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
     directory = jobs_root(data_root) / job_id
     state = {
@@ -92,7 +94,7 @@ def create_job(data_root: Path, workspaces: list[str]) -> dict:
 
 def update_job(data_root: Path, job_id: str, **changes: object) -> dict:
     if not JOB_NAME.fullmatch(job_id):
-        raise ValueError("Neplatné Takeaway job ID.")
+        raise ValueError(tr('Invalid Takeaway job ID.'))
     path = jobs_root(data_root) / job_id / "state.json"
     state = _read(path)
     if not state:
@@ -117,7 +119,7 @@ def delete_job(data_root: Path, job_id: str) -> None:
     if state is None:
         raise FileNotFoundError(job_id)
     if state.get("state") in {"queued", "running"}:
-        raise RuntimeError("Probíhající Takeaway nelze smazat.")
+        raise RuntimeError(tr('Cannot delete a running Takeaway.'))
     shutil.rmtree(jobs_root(data_root) / job_id)
 
 
@@ -156,7 +158,7 @@ def prune_workdirs(data_root: Path, *, now: float | None = None,
 
 def job_path(data_root: Path, job_id: str, name: str) -> Path:
     if not JOB_NAME.fullmatch(job_id) or name not in {"build.log", "state.json"}:
-        raise ValueError("Neplatná Takeaway cesta.")
+        raise ValueError(tr('Invalid Takeaway path.'))
     return jobs_root(data_root) / job_id / name
 
 
@@ -166,7 +168,7 @@ def disk_preflight(data_root: Path, source: Path | None = None) -> dict:
     data_root.mkdir(parents=True, exist_ok=True)
     usage = shutil.disk_usage(data_root)
     if not rootfs.is_dir():
-        return {"ok": False, "errors": ["Nejdřív sestav appliance rootfs."],
+        return {"ok": False, "errors": [tr('Build the appliance rootfs first.')],
                 "warnings": [], "required_bytes": 0, "free_bytes": usage.free}
     # A conservative estimate: immutable rootfs plus selected state staging and
     # package overhead. Captures are excluded by the builder.
@@ -176,14 +178,14 @@ def disk_preflight(data_root: Path, source: Path | None = None) -> dict:
     warnings = []
     errors = []
     if usage.free < required:
-        errors.append("Na cílovém filesystemu není dost volného místa.")
+        errors.append(tr('Not enough free space on the target filesystem.'))
     elif usage.free < required + 2 * 1024**3:
-        warnings.append("Rezerva místa je menší než doporučené 2 GiB.")
+        warnings.append(tr('Free space reserve is below the recommended 2 GiB.'))
     dirty = subprocess.run(["git", "-C", str(source), "status", "--porcelain"],
                            check=False, text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL).stdout.strip()
     if dirty:
-        warnings.append("Zdrojový strom Saslíku obsahuje lokální změny.")
+        warnings.append(tr('Saslik source tree contains local changes.'))
     upstream = subprocess.run(["git", "-C", str(source), "rev-parse", "--abbrev-ref",
                                "--symbolic-full-name", "@{upstream}"], check=False,
                               text=True, stdout=subprocess.PIPE,
@@ -194,9 +196,9 @@ def disk_preflight(data_root: Path, source: Path | None = None) -> dict:
                                stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL).stdout.strip()
         if ahead.isdigit() and int(ahead):
-            warnings.append(f"Zdroj Saslíku obsahuje {ahead} nepushnutých commitů.")
+            warnings.append(tr('Saslik source contains {p1} unpushed commits.', p1=f'{ahead}'))
     else:
-        warnings.append("Zdroj Saslíku nemá dohledatelný upstream branch.")
+        warnings.append(tr('Saslik source has no identifiable upstream branch.'))
     return {"ok": not errors, "errors": errors, "warnings": warnings,
             "required_bytes": required, "free_bytes": usage.free,
             "source": str(source), "rootfs": str(rootfs)}
@@ -204,14 +206,14 @@ def disk_preflight(data_root: Path, source: Path | None = None) -> dict:
 
 def unit_name(job_id: str) -> str:
     if not JOB_NAME.fullmatch(job_id):
-        raise ValueError("Neplatné Takeaway job ID.")
+        raise ValueError(tr('Invalid Takeaway job ID.'))
     return f"saslik-takeaway-{job_id}.service"
 
 
 def start_unit(data_root: Path, job_id: str, owner_uid: int) -> None:
     state = next((item for item in list_jobs(data_root) if item["id"] == job_id), None)
     if not state:
-        raise RuntimeError("Takeaway job neexistuje.")
+        raise RuntimeError(tr('Takeaway job does not exist.'))
     command = [
         "systemd-run", "--quiet", "--collect", "--service-type=exec",
         f"--unit={unit_name(job_id)}", "--slice=saslik-takeaway.slice",
@@ -231,7 +233,7 @@ def cancel_unit(data_root: Path, job_id: str) -> None:
     state = next((item for item in list_jobs(data_root) if item["id"] == job_id), {})
     if state.get("state") in {"queued", "running"}:
         update_job(data_root, job_id, state="cancelled", acknowledged=True,
-                   error="Zrušeno uživatelem.")
+                   error=tr('Cancelled by user.'))
 
 
 def run_job(data_root: Path, job_id: str, owner_uid: int) -> None:
@@ -253,7 +255,7 @@ def run_job(data_root: Path, job_id: str, owner_uid: int) -> None:
             completed = subprocess.run(command, check=False, text=True,
                                        stdout=log, stderr=subprocess.STDOUT)
         if completed.returncode:
-            raise RuntimeError(f"Builder skončil s kódem {completed.returncode}.")
+            raise RuntimeError(tr('Builder exited with code {p1}.', p1=f'{completed.returncode}'))
         os.chown(artifact, owner_uid, -1)
         os.chown(log_path, owner_uid, -1)
         digest = subprocess.run(["sha256sum", str(artifact)], check=True, text=True,

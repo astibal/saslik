@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import json
 import os
@@ -93,11 +95,11 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                             break
                         raw.extend(chunk)
                     if len(raw) >= 65536:
-                        raise ValueError("Guardian request too large")
+                        raise ValueError(tr('Guardian request too large'))
                     payload = json.loads(raw)
                     lab = Path(str(payload["lab"])).resolve()
                     if not lab.is_relative_to(root):
-                        raise RuntimeError("Workspace je mimo Saslik data root.")
+                        raise RuntimeError(tr('Workspace is outside the Saslik data root.'))
                     target = (lab, str(payload["instance"]), str(payload["expose_address"]))
                     targets.add(target)
                     response = {"ok": True}
@@ -117,7 +119,7 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                     elif payload.get("action") in {"component-stop", "component-restart"}:
                         component = str(payload.get("component", ""))
                         if component not in UPDATABLE_COMPONENTS:
-                            raise RuntimeError("Komponenta není povolená.")
+                            raise RuntimeError(tr('Component is not enabled.'))
                         manager = SystemdComponents(*target, devel=devel)
                         if component == "tuntom":
                             # Forget old leases as well as stopping their units;
@@ -149,7 +151,7 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                         dirty_sources = payload.get("dirty_sources")
                         if not isinstance(dirty_sources, list) or not all(
                                 isinstance(item, str) for item in dirty_sources):
-                            raise ValueError("Neplatný seznam lokálně změněných zdrojů.")
+                            raise ValueError(tr('Invalid list of locally modified sources.'))
                         clone_instance(str(payload["instance"]), new_name,
                                        dirty_sources=dirty_sources)
                         restore_instance_ownership(new_name, owner_uid)
@@ -158,7 +160,7 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                         os.environ["SASLIK_CONFIG_DIR"] = str(config_root)
                         delete_instance(str(payload["instance"]))
                     else:
-                        raise RuntimeError("Neznámá guardian operace.")
+                        raise RuntimeError(tr('Unknown guardian operation.'))
                     send_response(connection, response)
                 except Exception as exc:
                     # Exception messages may contain command arguments. Log only

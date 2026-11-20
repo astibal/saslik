@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import os
 import subprocess
@@ -49,7 +51,7 @@ def _run(command: list[str], *, tolerate: bool = False,
                             stdout=subprocess.DEVNULL if tolerate else None,
                             stderr=subprocess.DEVNULL if tolerate else None)
     if result.returncode and not tolerate:
-        raise RuntimeError(f"Příkaz selhal ({result.returncode}): {' '.join(command)}")
+        raise RuntimeError(tr('Command failed ({p1}): {p3}', p1=f'{result.returncode}', p3=f"{' '.join(command)}"))
 
 
 def down(lab: Path, runtime: WorkspaceRuntime) -> None:
@@ -137,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--instance", default="default")
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
-        print("saslik-network musí běžet přes sudo.", file=sys.stderr)
+        print(tr('saslik-network must run via sudo.'), file=sys.stderr)
         return 1
     try:
         runtime = WorkspaceRuntime.for_workspace(args.lab, args.instance)

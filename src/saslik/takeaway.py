@@ -1,6 +1,8 @@
 """Seal and first-boot identity reseeding for Saslik Takeaway images."""
 from __future__ import annotations
 
+from .i18n import message as tr
+
 import argparse
 import json
 import os
@@ -148,9 +150,9 @@ def seal(root: Path, source_data_root: str,
     root = root.resolve()
     source = Path(source_data_root).resolve()
     if not source.is_dir():
-        raise RuntimeError(f"Zdrojový Saslik data root neexistuje: {source}")
+        raise RuntimeError(tr('Source Saslik data root does not exist: {p1}', p1=f'{source}'))
     if source == root:
-        raise RuntimeError("Takeaway seal odmítá měnit živý Saslik data root.")
+        raise RuntimeError(tr('Takeaway seal refuses to modify the live Saslik data root.'))
     _clear_installation_credentials(root)
     sealed = []
     for name, lab in _workspaces(root):
@@ -159,15 +161,15 @@ def seal(root: Path, source_data_root: str,
         environment = state / "state.env"
         if config.exists() or environment.exists():
             if not config.exists() or not environment.exists():
-                raise RuntimeError(f"Neúplný Takeaway workspace: {lab}")
+                raise RuntimeError(tr('Incomplete Takeaway workspace: {p1}', p1=f'{lab}'))
             lines, values = _environment(environment)
             old_api_key = values.get("SMITHPROXY_API_KEY", "")
             if not old_api_key:
-                raise RuntimeError(f"{environment} neobsahuje SMITHPROXY_API_KEY")
+                raise RuntimeError(tr('{p0} does not contain SMITHPROXY_API_KEY', p0=f'{environment}'))
             config_text = config.read_text(encoding="utf-8")
             quoted = f'"{old_api_key}"'
             if config_text.count(quoted) != 1:
-                raise RuntimeError(f"API key nebyl právě jednou nalezen v {config}")
+                raise RuntimeError(tr('API key was not found exactly once in {p1}', p1=f'{config}'))
             config_text = config_text.replace(quoted, f'"{PENDING_SECRET}"', 1)
             config_text = config_text.replace(str(source), target_data_root)
             env_text = _replace_environment(lines, {
@@ -200,16 +202,16 @@ def reseed_workspace(lab: Path, instance: str, source_data_root: str = "") -> No
     if not config.exists() and not environment.exists():
         return
     if not config.exists() or not environment.exists():
-        raise RuntimeError(f"Neúplný Takeaway workspace: {lab}")
+        raise RuntimeError(tr('Incomplete Takeaway workspace: {p1}', p1=f'{lab}'))
     runtime = WorkspaceRuntime.for_workspace(lab, instance)
     lines, values = _environment(environment)
     old_api_key = values.get("SMITHPROXY_API_KEY", "")
     if not old_api_key:
-        raise RuntimeError(f"{environment} neobsahuje SMITHPROXY_API_KEY")
+        raise RuntimeError(tr('{p0} does not contain SMITHPROXY_API_KEY', p0=f'{environment}'))
     config_text = config.read_text(encoding="utf-8")
     quoted = f'"{old_api_key}"'
     if config_text.count(quoted) != 1:
-        raise RuntimeError(f"API key nebyl právě jednou nalezen v {config}")
+        raise RuntimeError(tr('API key was not found exactly once in {p1}', p1=f'{config}'))
     new_api_key = secrets.token_hex(24)
     new_spider_token = secrets.token_hex(24)
     new_config = config_text.replace(quoted, f'"{new_api_key}"', 1)
@@ -261,7 +263,7 @@ def first_boot(root: Path, marker: Path | None = None,
     marker = marker or root / MARKER_NAME
     value = json.loads(marker.read_text(encoding="utf-8"))
     if value.get("format") != 1:
-        raise RuntimeError("Neznámý formát Saslik Takeaway markeru.")
+        raise RuntimeError(tr('Unknown Saslik Takeaway marker format.'))
     _clear_installation_credentials(root)
     completed = []
     for name, lab in _workspaces(root):
@@ -285,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.action == "seal":
             if not args.source_data_root:
-                parser.error("seal vyžaduje --source-data-root")
+                parser.error(tr('seal requires --source-data-root'))
             workspaces = seal(args.data_root, args.source_data_root, args.target_data_root)
             verb = "sealed"
         else:
