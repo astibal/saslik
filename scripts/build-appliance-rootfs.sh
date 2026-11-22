@@ -113,7 +113,7 @@ chroot "$staging" apt-get install -y --no-install-recommends \
     libunwind-dev libmicrohttpd-dev libcurl4-openssl-dev libpam0g-dev \
     libhyperscan-dev nlohmann-json3-dev libpcap-dev pybind11-dev \
     flex bison libglib2.0-dev libgcrypt20-dev libc-ares-dev libpcre2-dev \
-    libspeexdsp-dev libnghttp3-dev liblz4-dev \
+    libspeexdsp-dev libnghttp3-dev libngtcp2-dev libngtcp2-crypto-ossl-dev liblz4-dev \
     swig libffi-dev libxml2-dev libxslt1-dev xmlsec1 \
     iproute2 iptables nftables nginx passt telnet openssl libnss3-tools \
     tshark tcpdump jq less nano
@@ -128,6 +128,10 @@ tar -C "$source_dir" \
     tar -C "$staging/opt/saslik/source" -xf -
 chroot "$staging" python3 -m venv /opt/saslik/venv
 chroot "$staging" /opt/saslik/venv/bin/pip install --no-cache-dir /opt/saslik/source
+chroot "$staging" /opt/saslik/source/scripts/build-http3-curl.sh \
+    --prefix /opt/saslik/http3-curl \
+    --cache /var/cache/saslik/http3-curl \
+    --work-dir /var/tmp/saslik-http3-curl
 
 # Provision the portal, not a pre-initialized workspace: credentials, TLS keys
 # and workspace CAs must be generated separately in every deployed VM.

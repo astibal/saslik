@@ -1,4 +1,4 @@
-.PHONY: test appliance appliance-rootfs appliance-raw appliance-qcow2 appliance-vdi appliance-vmdk appliance-ova appliance-formats takeaway-linux test-appliance prune-cache clean-cache clean-appliance clean-takeaway
+.PHONY: test http3-curl appliance appliance-rootfs appliance-raw appliance-qcow2 appliance-vdi appliance-vmdk appliance-ova appliance-formats takeaway-linux test-appliance prune-cache clean-cache clean-appliance clean-takeaway
 
 PYTHON ?= .venv/bin/python
 APPLIANCE_NAME ?= saslik-amd64
@@ -21,6 +21,8 @@ APPLIANCE_IMAGE ?= $(APPLIANCE_QCOW2)
 TAKEAWAY_NAME ?= saslik-takeaway-linux-amd64
 TAKEAWAY_SOURCE_DATA ?= $(HOME)/.local/share/saslik
 TAKEAWAY_OUTPUT ?= $(APPLIANCE_DIST)/$(TAKEAWAY_NAME).tar.gz
+HTTP3_CURL_PREFIX ?= $(APPLIANCE_CACHE)/tools/http3-curl
+HTTP3_CURL_BUILD ?= $(APPLIANCE_CACHE)/work/http3-curl
 
 test:
 	$(PYTHON) -m compileall -q src
@@ -32,6 +34,15 @@ test:
 	bash -n scripts/export-appliance.sh
 	bash -n scripts/build-takeaway-linux.sh
 	bash -n scripts/takeaway/saslik
+	bash -n scripts/build-http3-curl.sh
+
+http3-curl: $(HTTP3_CURL_PREFIX)/bin/curl
+
+$(HTTP3_CURL_PREFIX)/bin/curl: scripts/build-http3-curl.sh
+	./scripts/build-http3-curl.sh \
+		--prefix "$(abspath $(HTTP3_CURL_PREFIX))" \
+		--cache "$(abspath $(APPLIANCE_CACHE))/downloads" \
+		--work-dir "$(abspath $(HTTP3_CURL_BUILD))"
 
 # The raw disk is the canonical, hypervisor-neutral appliance artifact.
 # APPLIANCE_RAW_SOURCE optionally imports an existing bootable disk instead
