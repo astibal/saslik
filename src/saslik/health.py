@@ -97,6 +97,19 @@ def _tcp_check(host: str, port: int) -> dict[str, object]:
                 "latency_ms": round((time.perf_counter() - started) * 1000)}
 
 
+def _unix_check(path: Path) -> dict[str, object]:
+    started = time.perf_counter()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(0.35)
+            client.connect(str(path))
+        return {"state": "ok", "detail": tr('Unix socket accepts connections'),
+                "latency_ms": round((time.perf_counter() - started) * 1000)}
+    except OSError as exc:
+        return {"state": "down", "detail": str(exc)[:80],
+                "latency_ms": round((time.perf_counter() - started) * 1000)}
+
+
 def interface_counters(interface: str = "ws001h", *, sysfs: Path = Path("/sys/class/net")) -> dict[str, object]:
     statistics = sysfs / interface / "statistics"
     names = ("rx_bytes", "rx_packets", "rx_errors", "rx_dropped",
@@ -145,7 +158,9 @@ def collect(lab: Path, *, include_lored: bool = False,
         # The raw CLI is intentionally not exposed on the host. The portal
         # reaches the workspace-scoped relay directly, and health must verify
         # that same path instead of probing a removed localhost listener.
-        "cli": lambda: _tcp_check(namespace_address, 55000),
+        "cli": lambda: (_unix_check(lab / "state/smithproxy-cli.sock")
+                        if (lab / "state/smithproxy-cli.sock").exists()
+                        else _tcp_check(namespace_address, 55000)),
         "spider": lambda: _http_check(
             f"https://{namespace_address}:18080/api/health", insecure=True),
     }

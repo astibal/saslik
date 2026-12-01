@@ -3,13 +3,74 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from saslik.components import Component, SystemdComponents
+from saslik.components import (Component, SystemdComponents, _ready_timeout_seconds,
+                               _smithproxy_console_arguments)
 from saslik.probe_settings import save as save_probe_settings
 from saslik.runtime import WorkspaceRuntime
 from saslik.settings import update_settings
 
 
 class ComponentTests(unittest.TestCase):
+    @patch("saslik.components.subprocess.run")
+    def test_full_admin_uses_workspace_cli_socket(self, run):
+        run.return_value.stdout = "--cli-socket <path> --run-as <user>"
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            (lab / "state").mkdir()
+            binary = lab / "smithproxy"
+            binary.touch()
+            arguments = _smithproxy_console_arguments(binary, lab)
+        self.assertEqual("--cli-socket", arguments[0])
+        self.assertEqual(str(lab / "state/smithproxy-cli.sock"), arguments[1])
+        self.assertEqual("--run-as", arguments[2])
+
+    @patch("saslik.components._run")
+    def test_smithproxy_clean_shutdown_is_restarted(self, run):
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            (lab / "state").mkdir()
+            manager = SystemdComponents(lab, "lab1", devel=True)
+            component = Component(
+                "smithproxy", ("/usr/bin/true",), lab / "state/smithproxy.log",
+                restart_on_failure=True,
+            )
+            manager._start_component(component)
+
+        command = run.call_args_list[-1].args[0]
+        self.assertIn("--property=Restart=always", command)
+
+    @patch("saslik.components.subprocess.run")
+    def test_legacy_smithproxy_keeps_legacy_console_arguments(self, run):
+        run.return_value.stdout = "legacy help"
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            binary = lab / "smithproxy"
+            binary.touch()
+            self.assertEqual((), _smithproxy_console_arguments(binary, lab))
+
+    def test_lored_readiness_timeout_allows_slow_startup(self):
+        self.assertEqual(30, _ready_timeout_seconds({"smithproxy", "spider"}))
+        self.assertEqual(60, _ready_timeout_seconds({"smithproxy", "lored"}))
+
+    @patch.object(SystemdComponents, "_start_component")
+    @patch.object(SystemdComponents, "stop_component")
+    @patch.object(SystemdComponents, "prepare_lored")
+    def test_prepared_lored_reload_does_not_collect_twice(
+            self, prepare, _stop, _start):
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            manager = SystemdComponents(lab, "lab1", devel=True)
+            items = [
+                Component("lored", (), lab / "state/lored.log"),
+                Component("lored-bridge", (), lab / "state/lored-bridge.log"),
+            ]
+            commands = {item.name: () for item in items}
+            with patch.object(manager, "components", return_value=items), patch.object(
+                    manager, "_preflight_licenses", return_value=(items, commands)):
+                manager.restart_component("lored", prepared=True)
+
+        prepare.assert_not_called()
+
     @patch("saslik.components._state_env", return_value={
         "SMITHPROXY_API_URL": "https://localhost:55580",
         "SMITHPROXY_CALLBACK_URL": "http://localhost:18080/webhook",
@@ -73,7 +134,7 @@ class ComponentTests(unittest.TestCase):
         self.assertTrue(component.restart_on_failure)
 
     @patch("saslik.components._run")
-    def test_smithproxy_gui_secret_file_is_narrow_and_regenerated(self, run):
+    def test_smithproxy_gui_environment_excludes_core_api_key(self, run):
         with tempfile.TemporaryDirectory() as directory:
             lab = Path(directory)
             self.gui_lab(lab)
@@ -83,25 +144,24 @@ class ComponentTests(unittest.TestCase):
             manager._start_component(component)
             secret = lab / "state/smithproxy-gui.env"
             first = secret.read_text(encoding="utf-8")
-            source = lab / "state/state.env"
-            source.write_text(source.read_text(encoding="utf-8").replace(
-                "first-secret", "rotated-secret"), encoding="utf-8")
             manager._start_component(component)
             second = secret.read_text(encoding="utf-8")
             mode = secret.stat().st_mode & 0o777
+            owner = lab.stat()
         command = run.call_args_list[-1].args[0]
         self.assertEqual(0o600, mode)
-        self.assertIn("SMITHPROXY_API_KEY=first-secret", first)
-        self.assertIn("SMITHPROXY_API_KEY=rotated-secret", second)
-        self.assertEqual(5, len(second.strip().splitlines()))
-        self.assertIn("SMITHPROXY_CLI=10.240.0.2:55000", second)
-        gateway_line = next(line for line in second.splitlines()
-                            if line.startswith("SMITHPROXY_GUI_GATEWAY_SECRET="))
-        self.assertGreaterEqual(len(gateway_line.split("=", 1)[1]), 32)
-        self.assertNotIn("rotated-secret", " ".join(component.command))
-        self.assertNotIn("rotated-secret", " ".join(component.environment))
-        self.assertNotIn("rotated-secret", " ".join(command))
+        self.assertNotIn("SMITHPROXY_API_KEY", first)
+        self.assertNotIn("SMITHPROXY_API_KEY", second)
+        self.assertEqual(3, len(second.strip().splitlines()))
+        self.assertIn(
+            f"SMITHPROXY_CLI_SOCKET={lab / 'state/smithproxy-cli.sock'}", second)
+        self.assertNotIn("SMITHPROXY_GUI_GATEWAY_SECRET", second)
+        self.assertNotIn("first-secret", " ".join(component.command))
+        self.assertNotIn("first-secret", " ".join(component.environment))
+        self.assertNotIn("first-secret", " ".join(command))
         self.assertIn(f"--property=EnvironmentFile={secret}", command)
+        self.assertIn(f"--property=User={owner.st_uid}", command)
+        self.assertIn(f"--property=Group={owner.st_gid}", command)
 
     @patch("saslik.components.urllib.request.urlopen")
     def test_storage_readiness_preserves_loopback_host_identity(self, urlopen):
@@ -298,6 +358,9 @@ class ComponentTests(unittest.TestCase):
             component = next(item for item in components
                              if item.name == "pcap-viewer")
             storage = next(item for item in components if item.name == "pcap-storage")
+            dev_components = SystemdComponents(lab, "lab1", devel=True).components()
+            dev_viewer = next(item for item in dev_components
+                              if item.name == "pcap-viewer")
         self.assertIn(str(state / "pcap-viewer/storage.token"), component.command)
         self.assertIn("--storage-url", component.command)
         self.assertIn("http://127.0.0.1:15175", component.command)
@@ -308,6 +371,7 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual("saslik", component.command[
             component.command.index("--theme-fixed") + 1])
         self.assertIn("--disable-local-import", component.command)
+        self.assertNotIn("--disable-local-import", dev_viewer.command)
         self.assertIn("25174", component.command)
         relay = next(item for item in components if item.name == "pcap-viewer-tls")
         self.assertIn("OPENSSL-LISTEN:15174", relay.command[1])

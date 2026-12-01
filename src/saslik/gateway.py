@@ -77,6 +77,11 @@ def workspace_locations(instances: list[Instance], auth_secret: str,
                         "\n        error_page 403 = @saslik_api_forbidden;")
             scheme = "https" if tls else "http"
             tls_options = "\n        proxy_ssl_verify off;" if tls else ""
+            # Library searches can read many pre-scan indexes before replying.
+            # Saslik runs the viewer in desktop mode: effectively no deadline.
+            viewer_timeout = (
+                "\n        proxy_read_timeout 365d;" if suffix == "viewer" else ""
+            )
             gui_handoff = (
                 "\n        proxy_set_header X-Smithproxy-GUI-Gateway "
                 f"{gui_gateway_secret};"
@@ -96,7 +101,7 @@ def workspace_locations(instances: list[Instance], auth_secret: str,
         proxy_set_header Host {proxy_host};
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-Prefix {prefix}/{suffix};{upgrade}{gui_handoff}
-        proxy_pass {upstream};{tls_options}
+        proxy_pass {upstream};{tls_options}{viewer_timeout}
         proxy_request_buffering off;
         proxy_buffering off;
     }}""")

@@ -231,7 +231,8 @@ class LabRunner:
 
     def start_job(self, action: str, branch: str = "master", template: str = "spider-sift",
                   ca_cert: str = "", ca_key: str = "", component: str = "") -> int:
-        if action not in {"start", "stop", "reset", "fetch", "status", "update-component"}:
+        if action not in {"start", "stop", "reset", "fetch", "status", "update-component",
+                          "refresh-lored"}:
             raise ValueError(tr('Unknown action.'))
         if action == "update-component" and component not in {
                 "smithproxy", "spider", "sift", "lored", "pcap-viewer", "tuntom", "gretom",
@@ -291,7 +292,7 @@ class LabRunner:
             component = command[command.index("--component") + 1]
         except (ValueError, IndexError):
             return None
-        if action not in {"stop-component", "restart-component"}:
+        if action not in {"stop-component", "restart-component", "reload-component"}:
             return None
         return action, component
 
@@ -417,6 +418,12 @@ class LabRunner:
                 components + ["restart-component", *component_args, "--component", component],
             ])
             return commands
+        if action == "refresh-lored":
+            return [
+                [sys.executable, "-m", "saslik.lored", "refresh", str(self.lab),
+                 "--instance", self.instance],
+                components + ["reload-component", *component_args, "--component", "lored"],
+            ]
         if action == "stop":
             commands = [
                 components + ["down", *component_args],

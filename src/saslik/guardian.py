@@ -5,6 +5,7 @@ from .i18n import message as tr
 import argparse
 import json
 import os
+import pwd
 import select
 import socket
 import logging
@@ -24,10 +25,21 @@ from .runtime import WorkspaceRuntime
 from .takeaway_jobs import cancel_unit as cancel_takeaway_unit
 from .takeaway_jobs import start_unit as start_takeaway_unit
 from .instance import clone_instance, delete_instance, restore_instance_ownership
+from .capture_cleanup import clear_workspace_captures
 
 
 UPDATABLE_COMPONENTS = {"smithproxy", "spider", "sift", "lored", "pcap-viewer", "tuntom", "gretom",
                         "smithproxy-gui"}
+
+
+def restore_lored_ownership(lab: Path, owner_uid: int) -> None:
+    """Return derived collection data to the desktop user without following links."""
+    root = lab / "state/lored"
+    if not root.exists():
+        return
+    owner_gid = pwd.getpwuid(owner_uid).pw_gid
+    for path in (root, *root.rglob("*")):
+        os.chown(path, owner_uid, owner_gid, follow_symlinks=False)
 
 
 def send_response(connection: socket.socket, response: dict) -> bool:
@@ -116,7 +128,8 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                     elif payload.get("action") == "gdb-stop":
                         stop_gdbserver(lab, str(payload["instance"]),
                                        str(payload.get("component", "")))
-                    elif payload.get("action") in {"component-stop", "component-restart"}:
+                    elif payload.get("action") in {"component-stop", "component-restart",
+                                                   "component-reload"}:
                         component = str(payload.get("component", ""))
                         if component not in UPDATABLE_COMPONENTS:
                             raise RuntimeError(tr('Component is not enabled.'))
@@ -128,7 +141,8 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                         if payload["action"] == "component-stop":
                             manager.stop_component(component)
                         else:
-                            manager.restart_component(component)
+                            manager.restart_component(
+                                component, prepared=payload["action"] == "component-reload")
                     elif payload.get("action") == "probe-config":
                         SystemdComponents(*target, devel=devel).apply_probe_settings()
                     elif payload.get("action") == "probe-run":
@@ -137,6 +151,8 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                         repair_log_ownership(root, owner_uid)
                         maintain_component_logs(root)
                         repair_log_ownership(root, owner_uid)
+                    elif payload.get("action") == "lored-storage-owner":
+                        restore_lored_ownership(lab, owner_uid)
                     elif payload.get("action") == "takeaway-start":
                         start_takeaway_unit(root, str(payload.get("job", "")), owner_uid)
                     elif payload.get("action") == "takeaway-cancel":
@@ -159,6 +175,14 @@ def serve(socket_path: Path, owner_uid: int, parent_pid: int, data_root: Path,
                         os.environ["SASLIK_DATA_DIR"] = str(root)
                         os.environ["SASLIK_CONFIG_DIR"] = str(config_root)
                         delete_instance(str(payload["instance"]))
+                    elif payload.get("action") == "clear-workspace-captures":
+                        services = SystemdComponents(*target, devel=devel).status()
+                        if any(value.get("state") in {"running", "starting"}
+                               for value in services.values()):
+                            raise RuntimeError(
+                                tr('Captures and cache can only be cleared while the workspace is stopped.')
+                            )
+                        response.update(clear_workspace_captures(lab))
                     else:
                         raise RuntimeError(tr('Unknown guardian operation.'))
                     send_response(connection, response)

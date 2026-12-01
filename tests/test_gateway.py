@@ -50,6 +50,15 @@ class GatewayConfigurationTests(unittest.TestCase):
             "auth_request /__saslik_auth",
             self.location(config, "/ws001/viewer/"),
         )
+        for workspace in ("ws001", "ws007"):
+            self.assertIn(
+                "proxy_read_timeout 365d;",
+                self.location(config, f"/{workspace}/viewer/"),
+            )
+            self.assertNotIn(
+                "proxy_read_timeout",
+                self.location(config, f"/{workspace}/spider/"),
+            )
         gui = self.location(config, "/ws001/smithproxy-gui/")
         self.assertIn("auth_request /__saslik_auth", gui)
         self.assertIn("proxy_pass http://10.240.0.2:18082;", gui)

@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from saslik.server import (CliSession, Handler, SaslikServer, SpiderBootstrapStore,
+                           cli_socket_path, cli_transport_status,
+                           open_ssh_cli,
                            client_network_view,
                            normalize_skewer_report,
                            pairing_qr_data_url,
@@ -103,6 +105,39 @@ class BrokenWriter:
 
 
 class CliSessionTests(unittest.TestCase):
+    @patch("saslik.server.subprocess.Popen")
+    @patch("saslik.server.shutil.which")
+    def test_ssh_console_uses_workspace_known_hosts(self, which, popen):
+        which.side_effect = lambda name: f"/usr/bin/{name}"
+        popen.return_value.poll.return_value = None
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            (lab / "state").mkdir()
+            stream, process = open_ssh_cli(lab, "192.0.2.4", "admin")
+            command = popen.call_args.args[0]
+            stream.close()
+        self.assertIs(process, popen.return_value)
+        self.assertEqual("/usr/bin/script", command[0])
+        self.assertIn("PreferredAuthentications=password,keyboard-interactive", command[2])
+        self.assertIn("KbdInteractiveAuthentication=yes", command[2])
+        self.assertIn("PasswordAuthentication=yes", command[2])
+        self.assertIn("UserKnownHostsFile=", command[2])
+        self.assertIn("192.0.2.4", command[2])
+
+    def test_unix_console_is_detected_per_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            unix_client = MagicMock()
+            unix_client.__enter__.return_value = unix_client
+            with patch.object(Path, "exists", return_value=True), \
+                    patch.object(Path, "is_socket", return_value=True), \
+                    patch("saslik.server.socket.socket", return_value=unix_client), \
+                    patch("saslik.server.socket.create_connection",
+                          side_effect=ConnectionRefusedError):
+                status = cli_transport_status(lab, "192.0.2.1")
+        self.assertTrue(status["unix"]["available"])
+        self.assertFalse(status["legacy"]["available"])
+
     def test_telnet_negotiation_is_removed_without_reply(self):
         session = CliSession(DummySocket())
         clean = session.decode(b"hello\xff\xfb\x01 world\xff\xfd\x03")

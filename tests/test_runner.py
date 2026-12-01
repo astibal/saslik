@@ -234,6 +234,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual("http://127.0.0.1:15173/", runner._job.endpoints["spider_ui"])
         thread.return_value.start.assert_called_once()
 
+    def test_lored_refresh_collects_as_user_then_restarts_component(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = LabRunner(Path(directory), instance="lab1", devel=True)
+            commands = runner._commands("refresh-lored", "master")
+
+        self.assertEqual(
+            [sys.executable, "-m", "saslik.lored", "refresh", str(runner.lab),
+             "--instance", "lab1"], commands[0])
+        self.assertEqual(("reload-component", "lored"),
+                         runner._component_guardian_action(commands[1]))
+
     def test_existing_config_is_never_prepared_or_rewritten(self):
         with tempfile.TemporaryDirectory() as directory:
             runner = LabRunner(Path(directory))

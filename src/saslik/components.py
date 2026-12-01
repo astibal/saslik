@@ -3,6 +3,7 @@ from __future__ import annotations
 from .i18n import message as tr
 
 import argparse
+import functools
 import grp
 import ipaddress
 import os
@@ -22,7 +23,6 @@ from pathlib import Path
 
 from .licensing import (DEFAULT_ISSUER, EntitlementMissing, LicensingError,
                         bootstrap_issuer, install_issuer, license_grant)
-from .gateway_secret import ensure_gateway_secret
 from .probe_settings import data_root_for_lab, load as load_probe_settings
 from .runtime import WorkspaceRuntime
 from .settings import component_environment, component_restart_on_failure, setting_value
@@ -33,9 +33,52 @@ SPIDER_FRONTEND_PORT = 25173
 PCAP_VIEWER_PORT = 25174
 SMITHPROXY_GUI_PORT = 18082
 SMITHPROXY_GUI_ENV_KEYS = (
-    "SMITHPROXY_API_URL", "SMITHPROXY_API_KEY", "SMITHPROXY_CA_CERT",
+    "SMITHPROXY_API_URL", "SMITHPROXY_CA_CERT",
 )
-SMITHPROXY_GUI_OPTIONAL_ENV_KEYS = ("SMITHPROXY_CLI",)
+SMITHPROXY_GUI_OPTIONAL_ENV_KEYS = (
+    "SMITHPROXY_CLI_SOCKET", "SMITHPROXY_GUI_GATEWAY_SECRET",
+    "SMITHPROXY_GUI_GATEWAY_SECRET_PREVIOUS",
+)
+DEFAULT_READY_TIMEOUT_SECONDS = 30
+LORED_READY_TIMEOUT_SECONDS = 60
+
+
+def _ready_timeout_seconds(running_components: set[str]) -> int:
+    lored_is_starting = "lored" in running_components
+    return (LORED_READY_TIMEOUT_SECONDS if lored_is_starting
+            else DEFAULT_READY_TIMEOUT_SECONDS)
+
+
+@functools.lru_cache(maxsize=32)
+def _smithproxy_help(binary: str, modified_ns: int) -> str:
+    del modified_ns  # Part of the cache key; a rebuilt binary must be rechecked.
+    try:
+        result = subprocess.run(
+            [binary, "--help"], check=False, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout or ""
+
+
+def _smithproxy_console_arguments(binary: Path, lab: Path) -> tuple[str, ...]:
+    """Use the per-workspace CLI socket when the built binary supports it."""
+    try:
+        modified_ns = binary.stat().st_mtime_ns
+    except OSError:
+        return ()
+    help_text = _smithproxy_help(str(binary), modified_ns)
+    if "--cli-socket" not in help_text or "--run-as" not in help_text:
+        return ()
+    try:
+        owner = pwd.getpwuid(lab.stat().st_uid).pw_name
+    except (KeyError, OSError):
+        return ()
+    return (
+        "--cli-socket", str(lab / "state/smithproxy-cli.sock"),
+        "--run-as", owner,
+    )
 
 
 def _namespace_resolver_path(namespace: str) -> Path | None:
@@ -82,10 +125,9 @@ def _state_env(lab: Path) -> dict[str, str]:
 
 
 def write_smithproxy_gui_environment(lab: Path) -> Path:
-    """Atomically derive the GUI's narrow credential file from workspace state."""
+    """Atomically derive the GUI's non-secret Core connection environment."""
     values = _state_env(lab)
-    values["SMITHPROXY_GUI_GATEWAY_SECRET"] = ensure_gateway_secret(
-        _gateway_runtime_dir(lab))
+    values["SMITHPROXY_CLI_SOCKET"] = str(lab / "state/smithproxy-cli.sock")
     missing = [key for key in SMITHPROXY_GUI_ENV_KEYS if not values.get(key)]
     if missing:
         raise RuntimeError("state.env neobsahuje GUI hodnoty: " + ", ".join(missing))
@@ -95,11 +137,12 @@ def write_smithproxy_gui_environment(lab: Path) -> Path:
     state = lab / "state"
     state.mkdir(parents=True, exist_ok=True)
     destination = state / "smithproxy-gui.env"
+    owner = lab.stat()
     descriptor, temporary = tempfile.mkstemp(prefix=".smithproxy-gui.env.", dir=state)
+    os.fchown(descriptor, owner.st_uid, owner.st_gid)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            for key in (*SMITHPROXY_GUI_ENV_KEYS, *SMITHPROXY_GUI_OPTIONAL_ENV_KEYS,
-                        "SMITHPROXY_GUI_GATEWAY_SECRET"):
+            for key in (*SMITHPROXY_GUI_ENV_KEYS, *SMITHPROXY_GUI_OPTIONAL_ENV_KEYS):
                 if key in values:
                     stream.write(f"{key}={values[key]}\n")
             stream.flush()
@@ -330,11 +373,13 @@ class SystemdComponents:
     def _core_components(self) -> list[Component]:
         socat = shutil.which("socat") or "socat"
         config = active_config(self.state) or self.state / "smithproxy.cfg"
+        smithproxy = self.lab / "build/smithproxy/smithproxy"
+        console_arguments = _smithproxy_console_arguments(smithproxy, self.lab)
         result = [
             Component(
                 "smithproxy",
-                (str(self.lab / "build/smithproxy/smithproxy"),
-                 "--config-file", str(config), "--diagnose", "--no-pidfile"),
+                (str(smithproxy), "--config-file", str(config), "--diagnose",
+                 "--no-pidfile", *console_arguments),
                 self.state / "smithproxy.log",
                 network_namespace=self.runtime.namespace,
                 bind_paths=((self.state / "smithproxy-data", Path("/var/smithproxy/data")),),
@@ -414,7 +459,8 @@ class SystemdComponents:
                 (str(pcap_viewer), "--storage-url", "http://127.0.0.1:15175",
                  "--storage-token-file", str(viewer_workspace / "storage.token"),
                  "--capacity-profile", "desktop", "--theme-fixed", "saslik",
-                 "--disable-local-import", "--port", str(PCAP_VIEWER_PORT), "--no-browser",
+                 *(("--disable-local-import",) if not self.devel else ()),
+                 "--port", str(PCAP_VIEWER_PORT), "--no-browser",
                  "--base-path", f"{self.runtime.web_prefix}/viewer/"),
                 self.state / "pcap-viewer.log",
                 capera_environment,
@@ -825,12 +871,20 @@ class SystemdComponents:
         component.log.chmod(0o640)
         unit = self.runtime.unit_name(component.name)
         _run(["systemctl", "stop", unit], tolerate=True, quiet=True)
+        keep_smithproxy_running = (
+            component.name == "smithproxy" and component.restart_on_failure
+        )
+        restart_policy = (
+            "always" if keep_smithproxy_running
+            else "on-failure" if component.restart_on_failure
+            else "no"
+        )
         command = [
             "systemd-run", "--quiet", "--collect", "--service-type=exec",
             f"--unit={unit}", f"--slice={self.slice_name}",
             "--property=KillMode=control-group",
             "--property=TimeoutStopSec=8s",
-            f"--property=Restart={'on-failure' if component.restart_on_failure else 'no'}",
+            f"--property=Restart={restart_policy}",
             f"--property=StandardOutput=append:{component.log}",
             f"--property=StandardError=append:{component.log}",
         ]
@@ -844,6 +898,10 @@ class SystemdComponents:
             hook = (f"{sys.executable} -m saslik.crash collect --lab {self.lab} "
                     f"--component {component.name} --unit {unit}")
             command.append(f"--property=ExecStopPost={hook}")
+        if component.name == "smithproxy-gui":
+            owner = self.lab.stat()
+            command.append(f"--property=User={owner.st_uid}")
+            command.append(f"--property=Group={owner.st_gid}")
         if component.network_namespace:
             command.append(f"--property=NetworkNamespacePath=/run/netns/{component.network_namespace}")
             resolver = _namespace_resolver_path(component.network_namespace)
@@ -963,7 +1021,7 @@ class SystemdComponents:
         # listen port and the replacement only waits until readiness times out.
         self._stop_component_orphans(component)
 
-    def restart_component(self, component: str) -> None:
+    def restart_component(self, component: str, *, prepared: bool = False) -> None:
         """Recreate only the selected component's transient services."""
         if component == "tuntom":
             self.prepare_tuntom()
@@ -978,7 +1036,7 @@ class SystemdComponents:
             missing = sorted(selected.difference(item.name for item in components))
             raise RuntimeError(tr('Missing runtime components: ') + ", ".join(missing))
         components, runtime_commands = self._preflight_licenses(components)
-        if component == "lored":
+        if component == "lored" and not prepared:
             self.prepare_lored()
         self.stop_component(component)
         for item in components:
@@ -1042,7 +1100,8 @@ class SystemdComponents:
             checks.append((f"https://{address}:15174{self.runtime.web_prefix}/viewer/readyz",
                            {"Host": "127.0.0.1"}, True))
         pending = list(checks)
-        deadline = time.monotonic() + 30
+        ready_timeout = _ready_timeout_seconds(running_components)
+        deadline = time.monotonic() + ready_timeout
         while pending and time.monotonic() < deadline:
             remaining = []
             for url, headers, insecure in pending:
@@ -1116,7 +1175,8 @@ class SystemdComponents:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="saslik-components")
     parser.add_argument("action", choices=("build", "up", "down", "status",
-                                           "stop-component", "restart-component"))
+                                           "stop-component", "restart-component",
+                                           "reload-component"))
     parser.add_argument("lab", type=Path)
     parser.add_argument("--instance", default="default")
     parser.add_argument("--expose-address", default="127.0.0.1")
@@ -1136,10 +1196,11 @@ def main(argv: list[str] | None = None) -> int:
             if not args.component:
                 raise RuntimeError(tr('Missing --component.'))
             manager.stop_component(args.component)
-        elif args.action == "restart-component":
+        elif args.action in {"restart-component", "reload-component"}:
             if not args.component:
                 raise RuntimeError(tr('Missing --component.'))
-            manager.restart_component(args.component)
+            manager.restart_component(args.component,
+                                      prepared=args.action == "reload-component")
         else:
             for name, status in manager.status().items():
                 print(f"{name}: {status['state']} pid={status['pid'] or '-'} unit={status['unit']}")

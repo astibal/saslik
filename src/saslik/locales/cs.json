@@ -507,5 +507,8 @@
   "Build cache root must not be a symlink": "Kořen build cache nesmí být symbolický odkaz",
   "Saslik build cache maintenance": "Údržba build cache Sasliku",
   "Debug binary for component {p1} does not exist.": "Debug binary komponenty {p1} neexistuje.",
-  "Invalid language preference.": "Neplatné nastavení jazyka."
+  "Invalid language preference.": "Neplatné nastavení jazyka.",
+  "SSH console is not available.": "SSH konzole není dostupná.",
+  "Enter a valid Smithproxy administrator name.": "Zadej platné jméno administrátora Smithproxy.",
+  "The local SSH client is unavailable.": "Lokální SSH klient není dostupný."
 }

@@ -1,12 +1,32 @@
-import unittest
+import tempfile
 import threading
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 from unittest.mock import patch
 
-from saslik.guardian import send_response
+from saslik.guardian import restore_lored_ownership, send_response
 from saslik.server import SaslikServer
+
+
+class LoredOwnershipTests(unittest.TestCase):
+    @patch("saslik.guardian.pwd.getpwuid")
+    @patch("saslik.guardian.os.chown")
+    def test_collection_ownership_is_repaired_without_following_links(self, chown, user):
+        user.return_value.pw_gid = 4321
+        with tempfile.TemporaryDirectory() as directory:
+            lab = Path(directory)
+            root = lab / "state/lored"
+            root.mkdir(parents=True)
+            (root / "lore-pack.json").touch()
+
+            restore_lored_ownership(lab, 1234)
+
+        self.assertEqual(2, chown.call_count)
+        for call in chown.call_args_list:
+            self.assertEqual((1234, 4321), call.args[1:])
+            self.assertFalse(call.kwargs["follow_symlinks"])
 
 
 class GuardianResponseTests(unittest.TestCase):

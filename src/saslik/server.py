@@ -16,6 +16,7 @@ import pty
 import re
 import secrets
 import select
+import shlex
 import shutil
 import socket
 import ssl
@@ -50,6 +51,8 @@ from .gateway import GatewayError, NginxGateway
 from .identity import active_name, identity_root, list_identities
 from .components import SystemdComponents
 from .settings import provision_settings, public_settings, setting_value
+from .lored import (clear_collection as clear_lored_collection,
+                    collection_status as lored_collection_status)
 from .crash import clear_reports, reports as crash_reports, save_bundle as save_crash_bundle
 from .workspace import (COMPONENT_SOURCES, ca_details, component_source_status,
                         load_ca_template, renew_workspace_ca, save_ca_template,
@@ -136,6 +139,7 @@ JSON_POST_PATHS = frozenset({
     "/api/account/password", "/api/account/theme", "/api/account/language", "/api/public-installers",
     "/api/network-plan", "/api/probe-settings", "/api/probe/run",
     "/api/takeaways/action", "/api/workspace/ca/renew", "/api/ca/template",
+    "/api/workspace/lored",
 })
 
 
@@ -517,10 +521,25 @@ def normalize_skewer_report(value: object) -> dict:
 @dataclass
 class CliSession:
     stream: socket.socket
+    transport: str = "legacy"
+    process: subprocess.Popen | None = None
     created_at: float = field(default_factory=time.monotonic)
     last_seen: float = field(default_factory=time.monotonic)
     telnet_state: str = "data"
     telnet_command: int = 0
+
+    def close(self) -> None:
+        try:
+            self.stream.close()
+        except OSError:
+            pass
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=2)
 
     def decode(self, chunk: bytes) -> bytes:
         """Strip telnet negotiation emitted by the CLI broker.
@@ -555,6 +574,83 @@ class CliSession:
             elif self.telnet_state == "subneg-iac":
                 self.telnet_state = "data" if byte == 240 else "subneg"
         return bytes(output)
+
+
+def cli_socket_path(lab: Path) -> Path:
+    return lab / "state/smithproxy-cli.sock"
+
+
+def cli_transport_status(lab: Path, namespace_address: str) -> dict[str, dict]:
+    unix_path = cli_socket_path(lab)
+    unix_available = False
+    if unix_path.exists() and unix_path.is_socket():
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(0.15)
+                probe.connect(str(unix_path))
+            unix_available = True
+        except OSError:
+            pass
+    legacy_available = False
+    try:
+        with socket.create_connection((namespace_address, 55000), timeout=0.15):
+            legacy_available = True
+    except OSError:
+        pass
+    ssh_available = bool(shutil.which("ssh") and shutil.which("script"))
+    if ssh_available:
+        try:
+            with socket.create_connection((namespace_address, 2200), timeout=0.15):
+                pass
+        except OSError:
+            ssh_available = False
+    return {
+        "unix": {"available": unix_available},
+        "legacy": {"available": legacy_available},
+        "ssh": {"available": ssh_available,
+                "reason": "" if ssh_available else tr('SSH console is not available.')},
+    }
+
+
+def open_ssh_cli(lab: Path, namespace_address: str,
+                 username: str) -> tuple[socket.socket, subprocess.Popen]:
+    valid_username = (0 < len(username) <= 128 and
+                      all(character.isprintable() for character in username) and
+                      "\x00" not in username)
+    if not valid_username:
+        raise ValueError(tr('Enter a valid Smithproxy administrator name.'))
+    ssh = shutil.which("ssh")
+    script = shutil.which("script")
+    if not ssh or not script:
+        raise RuntimeError(tr('The local SSH client is unavailable.'))
+    known_hosts = lab / "state/ssh-known-hosts"
+    known_hosts.touch(mode=0o600, exist_ok=True)
+    known_hosts.chmod(0o600)
+    ssh_command = [
+        ssh, "-tt", "-p", "2200", "-l", username,
+        "-o", "PreferredAuthentications=password,keyboard-interactive",
+        "-o", "KbdInteractiveAuthentication=yes",
+        "-o", "PasswordAuthentication=yes",
+        "-o", "PubkeyAuthentication=no",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-o", f"UserKnownHostsFile={known_hosts}",
+        "-o", "GlobalKnownHostsFile=/dev/null",
+        namespace_address,
+    ]
+    parent, child = socket.socketpair()
+    try:
+        process = subprocess.Popen(
+            [script, "-qefc", shlex.join(ssh_command), "/dev/null"],
+            stdin=child, stdout=child, stderr=child,
+            close_fds=True, start_new_session=True,
+        )
+    except Exception:
+        parent.close()
+        raise
+    finally:
+        child.close()
+    parent.setblocking(False)
+    return parent, process
 
 
 @dataclass
@@ -855,10 +951,7 @@ class SaslikServer(ThreadingHTTPServer):
             sessions = list(self.cli_sessions.values())
             self.cli_sessions.clear()
         for session in sessions:
-            try:
-                session.stream.close()
-            except OSError:
-                pass
+            session.close()
         for session in list(self.gdb_sessions.values()):
             session.close()
         self.gdb_sessions.clear()
@@ -1417,6 +1510,10 @@ class Handler(BaseHTTPRequestHandler):
                                "license_issuer": workspace_issuer_status(lab),
                                "crash_reports": len(crash_reports(lab)),
                                "source_changes": source_changes(lab)})
+        if path == "/api/workspace/lored":
+            workspace = parse_qs(parsed.query).get("workspace", [""])[0]
+            lab, _ = self._workspace_target(workspace)
+            return self._json(lored_collection_status(lab))
         if path == "/api/workspace/ca":
             workspace = parse_qs(parsed.query).get("workspace", [""])[0]
             try:
@@ -2024,6 +2121,26 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(tr('Settings must be an object.'))
                 provision_settings(lab, settings)
                 return self._json({"ok": True, "settings": public_settings(lab)})
+            if path == "/api/workspace/lored":
+                workspace = str(body.get("workspace", ""))
+                operation = str(body.get("operation", ""))
+                lab, instance_name = self._workspace_target(workspace)
+                if instance_name != self.server.runner.instance:
+                    raise RuntimeError(tr('Lored can only be managed in the selected workspace.'))
+                instance = Instance.load(instance_name)
+                if not self.server.guardian_request("lored-storage-owner", instance):
+                    raise RuntimeError(tr('Failed to repair Lored cache ownership.'))
+                if operation == "clear":
+                    if self.server.runner.operation_running():
+                        raise RuntimeError(tr('Cannot clear cache while an operation is in progress.'))
+                    return self._json({"ok": True, **clear_lored_collection(lab)})
+                if operation == "refresh":
+                    job_id = self.server.runner.start_job(
+                        "refresh-lored",
+                        str(setting_value(lab, "ref_smithproxy")),
+                    )
+                    return self._json({"job_id": job_id}, HTTPStatus.ACCEPTED)
+                raise ValueError(tr('Unknown Lored operation.'))
             if path == "/api/workspace/ca/renew":
                 workspace = str(body.get("workspace", ""))
                 lab, instance_name = self._workspace_target(workspace)
@@ -2233,7 +2350,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "workspace": instance.name})
         if any(value.get("state") in {"running", "starting"}
                for value in services.values()):
+            if operation == "clear-captures":
+                raise RuntimeError(
+                    tr('Captures and cache can only be cleared while the workspace is stopped.')
+                )
             raise RuntimeError(tr('Cannot rename, clone or delete a running workspace.'))
+        if operation == "clear-captures":
+            result = self.server.guardian_exchange("clear-workspace-captures", instance)
+            if not result.get("ok"):
+                raise RuntimeError(str(result.get("error") or
+                                       tr('Failed to clear captures and cache.')))
+            return self._json({"workspace": workspace, **result})
         if operation == "create":
             if workspace in {item.name for item in Instance.discover()}:
                 raise RuntimeError(tr('Workspace already exists: {p1}', p1=f'{workspace}'))
@@ -2398,13 +2525,35 @@ class Handler(BaseHTTPRequestHandler):
         if action == "open":
             runtime = WorkspaceRuntime.for_workspace(
                 self.server.runner.lab, self.server.runner.instance)
-            stream = socket.create_connection(
-                (runtime.namespace_address, 55000), timeout=3)
+            requested = str(body.get("transport", "auto"))
+            status = cli_transport_status(self.server.runner.lab, runtime.namespace_address)
+            transport = ("unix" if status["unix"]["available"] else "legacy") \
+                if requested == "auto" else requested
+            if transport not in {"unix", "legacy", "ssh"}:
+                raise ValueError(tr('Unknown console transport.'))
+            if not status[transport]["available"]:
+                raise RuntimeError(status[transport].get("reason") or
+                                   tr('Selected console transport is unavailable.'))
+            process = None
+            if transport == "ssh":
+                stream, process = open_ssh_cli(
+                    self.server.runner.lab, runtime.namespace_address,
+                    str(body.get("username", "")),
+                )
+            elif transport == "unix":
+                stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                stream.settimeout(3)
+                stream.connect(str(cli_socket_path(self.server.runner.lab)))
+            else:
+                stream = socket.create_connection(
+                    (runtime.namespace_address, 55000), timeout=3)
             stream.setblocking(False)
             session = secrets.token_urlsafe(18)
             with self.server.cli_lock:
-                self.server.cli_sessions[session] = CliSession(stream)
-            return self._json({"session": session})
+                self.server.cli_sessions[session] = CliSession(
+                    stream, transport=transport, process=process)
+            return self._json({"session": session, "transport": transport,
+                               "transports": status})
         with self.server.cli_lock:
             cli = self.server.cli_sessions.get(session)
         if cli is None:
@@ -2417,7 +2566,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "close":
             with self.server.cli_lock:
                 self.server.cli_sessions.pop(session, None)
-            cli.stream.close()
+            cli.close()
             return self._json({"ok": True})
         self._json({"error": tr('Unknown CLI action.')}, HTTPStatus.BAD_REQUEST)
 
@@ -2538,7 +2687,7 @@ class Handler(BaseHTTPRequestHandler):
         if closed:
             with self.server.cli_lock:
                 self.server.cli_sessions.pop(session, None)
-            stream.close()
+            cli.close()
         self._json({"data": b"".join(chunks).decode("utf-8", "replace"), "closed": closed})
 
     def _asset(self, path: str) -> None:
