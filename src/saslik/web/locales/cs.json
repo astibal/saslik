@@ -417,7 +417,7 @@
   "running": "běží",
   "new workspace": "nový workspace",
   "initialized workspace": "připravený workspace",
-  "<div class=\"workspace-row {p0}\"><div class=\"workspace-row-main\"><input type=\"radio\" name=\"workspace\" value=\"{p1}\" {p2} {p3}><span class=\"workspace-name\"><b>{p4}</b><small>{p5}</small></span><span class=\"workspace-cell\">{p6}</span><span class=\"workspace-state {p7}\"><i></i>{p8}</span><button data-workspace-open=\"{p9}\" {p10}>Select</button><button data-workspace-rename=\"{p11}\" {p12}>Rename</button></div>{p13}</div>": "<div class=\"workspace-row {p0}\"><div class=\"workspace-row-main\"><input type=\"radio\" name=\"workspace\" value=\"{p1}\" {p2} {p3}><span class=\"workspace-name\"><b>{p4}</b><small>{p5}</small></span><span class=\"workspace-cell\">{p6}</span><span class=\"workspace-state {p7}\"><i></i>{p8}</span><button data-workspace-open=\"{p9}\" {p10}>Vybrat</button><button data-workspace-rename=\"{p11}\" {p12}>Přejmenovat</button></div>{p13}</div>",
+  "<div data-initialized=\"{p0}\" class=\"workspace-row {p1}\"><div class=\"workspace-row-main\"><input type=\"radio\" name=\"workspace\" value=\"{p2}\" {p3} {p4}><span class=\"workspace-name\"><b>{p5}</b><small>{p6}</small></span><span class=\"workspace-cell\">{p7}</span><span class=\"workspace-state {p8}\"><i></i>{p9}</span><button data-workspace-open=\"{p10}\" {p11}>Select</button><button data-workspace-rename=\"{p12}\" {p13}>Rename</button></div>{p14}</div>": "<div data-initialized=\"{p0}\" class=\"workspace-row {p1}\"><div class=\"workspace-row-main\"><input type=\"radio\" name=\"workspace\" value=\"{p2}\" {p3} {p4}><span class=\"workspace-name\"><b>{p5}</b><small>{p6}</small></span><span class=\"workspace-cell\">{p7}</span><span class=\"workspace-state {p8}\"><i></i>{p9}</span><button data-workspace-open=\"{p10}\" {p11}>Vybrat</button><button data-workspace-rename=\"{p12}\" {p13}>Přejmenovat</button></div>{p14}</div>",
   "<div class=\"workspace-row-resources\"><span>Resources will be created on first start.</span></div>": "<div class=\"workspace-row-resources\"><span>Resources vzniknou při prvním spuštění.</span></div>",
   "Active workspace: {p0}": "Aktivní workspace: {p0}",
   "New workspace created": "Nový workspace vytvořen",
@@ -1518,5 +1518,6 @@
   "Snap revision": "Revize Snapu",
   "CA status": "Stav CA",
   "current": "aktuální",
-  "retained": "ponechaná"
+  "retained": "ponechaná",
+  "Smithproxy administrator name:": "Jméno administrátora Smithproxy:"
 }

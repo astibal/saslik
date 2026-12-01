@@ -98,6 +98,15 @@ const SASLIK_PALETTES = {"version":1,"palettes":[{"id":"grill","name":"Grill","m
   function el(tag,text) {const n=document.createElement(tag);if(text)n.textContent=text;return n;}
   function ui() {
     const launcher=el('button');launcher.id='saslik-appearance-open';launcher.type='button';launcher.title=SaslikI18n.t("Appearance");launcher.setAttribute('aria-label',launcher.title);
+    const icon=el('span');icon.className='st-language-icon';icon.setAttribute('aria-hidden','true');
+    const first=el('span'),second=el('span');icon.append(first,second);launcher.append(icon);
+    const syncLauncher=()=>{
+      const language=(SaslikI18n.get?.().language||'en').toUpperCase();
+      first.textContent=language[0];second.textContent=language[1]||'';
+      launcher.title=`${SaslikI18n.t("Appearance")} · ${SaslikI18n.t("Language")} (${language})`;
+      launcher.setAttribute('aria-label',launcher.title);
+    };
+    syncLauncher();document.addEventListener('saslik:languagechange',syncLauncher);
     dialog=el('dialog');dialog.id='saslik-appearance';
     const title=el('h2',SaslikI18n.t("Appearance"));title.id='saslik-appearance-title';dialog.setAttribute('aria-labelledby',title.id);
     const close=el('button','×');close.type='button';close.setAttribute('aria-label',SaslikI18n.t("Close"));close.className='st-close';close.onclick=()=>dialog.close();

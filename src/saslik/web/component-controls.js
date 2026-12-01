@@ -1,6 +1,6 @@
 // Component-specific settings belong to the workspace selected when opened.
 (() => {
-  const configurableComponents = new Set(['gretom']);
+  const configurableComponents = new Set(['gretom', 'lored']);
   const dialog = document.createElement('dialog');
   dialog.className = 'component-control';
   dialog.id = 'component-control';
@@ -17,6 +17,62 @@
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   dialog.addEventListener('close', () => { requestId++; context = null; });
 
+  const formatBytes = value => {
+    if (!value) return '0 B';
+    const units = ['B', 'KiB', 'MiB', 'GiB'];
+    const rank = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+    return `${(value / 1024 ** rank).toFixed(rank ? 1 : 0)} ${units[rank]}`;
+  };
+
+  async function loadLored(selected, request) {
+    fields.replaceChildren();
+    message.textContent = SaslikI18n.t("Loading database status…");
+    const response = await fetch(`/api/workspace/lored?workspace=${encodeURIComponent(selected.workspace)}`, {cache: 'no-store'});
+    const data = await response.json();
+    if (request !== requestId) return;
+    if (!response.ok) throw new Error(data.error || SaslikI18n.t("Cannot load Lored status."));
+    const status = document.createElement('section');
+    status.className = 'lored-collection-status';
+    const created = data.available && data.created_at ? new Date(data.created_at).toLocaleString(SaslikI18n.get().language) : SaslikI18n.t("database has not been created yet");
+    status.innerHTML = SaslikI18n.template`<dl><div><dt>Resulting lore-pack</dt><dd>${created}</dd></div><div><dt>Size / outputs</dt><dd>${formatBytes(data.size)} · ${Number(data.generated_files || 0)} files</dd></div><div><dt>Collection cache</dt><dd>${Number(data.collection_cache_files || 0)} files</dd></div><div><dt>IPinfo cache</dt><dd>${Number(data.ipinfo_cache_files || 0)} files</dd></div></dl><div class="lored-collection-actions"><button type="button" data-lored-clear>Clear cache</button><button type="button" class="primary" data-lored-refresh>Update data</button></div>`;
+    fields.append(status);
+    const clear = status.querySelector('[data-lored-clear]');
+    const refreshButton = status.querySelector('[data-lored-refresh]');
+    clear.onclick = async () => {
+      if (!confirm(SaslikI18n.t("Remove the resulting lore-pack and both Lored caches?\n\nThe IPinfo token will be preserved."))) return;
+      clear.disabled = refreshButton.disabled = true;
+      message.textContent = SaslikI18n.t("Clearing derived data…");
+      try {
+        const result = await post('/api/workspace/lored', {workspace: selected.workspace, operation: 'clear'});
+        const value = await result.json();
+        if (!result.ok) throw new Error(value.error || SaslikI18n.t("Cannot clear cache."));
+        if (request === requestId) await loadLored(selected, request);
+      } catch (error) {
+        if (request === requestId) { message.textContent = error.message; clear.disabled = refreshButton.disabled = false; }
+      }
+    };
+    refreshButton.onclick = async () => {
+      clear.disabled = refreshButton.disabled = true;
+      message.textContent = SaslikI18n.t("Starting update…");
+      try {
+        const result = await post('/api/workspace/lored', {workspace: selected.workspace, operation: 'refresh'});
+        const value = await result.json();
+        if (!result.ok) throw new Error(value.error || SaslikI18n.t("Cannot start update."));
+        dialog.close();
+        $('log-source').value = 'operation';
+        lastRevision = -1;
+        $('log-state').className = 'running';
+        showTab('logs');
+        toast(SaslikI18n.t("Lored: database update is running in the background"));
+        await refresh();
+      } catch (error) {
+        if (request === requestId) { message.textContent = error.message; clear.disabled = refreshButton.disabled = false; }
+      }
+    };
+    message.textContent = '';
+    dialog.querySelector('[data-note]').textContent = SaslikI18n.t("Cleanup does not remove the IPinfo token. Updating creates a new pack and restarts only Lored.");
+  }
+
   async function openPanel(component, label) {
     if (busy || !settingsWorkspace) return;
     const request = ++requestId;
@@ -30,6 +86,11 @@
     dialog.querySelector('#component-control-title').textContent = label;
     dialog.querySelector('#component-control-workspace').textContent = `Workspace: ${selected.workspace}`;
     dialog.showModal();
+    if (component === 'lored') {
+      try { await loadLored(selected, request); }
+      catch (error) { if (request === requestId) message.textContent = error.message; }
+      return;
+    }
     if (component !== 'gretom') {
       message.textContent = SaslikI18n.t("This component has no settings of its own yet.");
       return;

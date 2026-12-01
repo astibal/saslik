@@ -106,6 +106,32 @@ async function browserTests() {
     await page.waitForSelector('#saslik-language', {state: 'attached'});
     assert.equal(await page.locator('.hero h1').textContent(), 'Celý lab.Na jednu špejli.');
     await page.screenshot({path: '/tmp/saslik-i18n-cs.png'});
+    // Starting an existing lab must not depend on its translated status label.
+    for (const language of ['en', 'cs']) {
+      await page.evaluate(language => SaslikI18n.save(language), language);
+      await page.waitForFunction(language => document.documentElement.lang === language, language);
+      await page.waitForSelector('#saslik-language', {state: 'attached'});
+      for (const initialized of [true, false]) {
+        const result = await page.evaluate(initialized => {
+          const host = document.createElement('div');
+          host.innerHTML = renderWorkspaceRow({name: 'lab3', selected: true, initialized, egress: 'nat', running: false}, false);
+          document.body.appendChild(host);
+          const originalAction = action, calls = [];
+          action = name => calls.push(name);
+          try {
+            $('ignite').onclick();
+            return {calls, wizard: $('workspace-create-dialog').open,
+              initialized: host.firstElementChild.dataset.initialized};
+          } finally {
+            action = originalAction;
+            $('workspace-create-dialog').close();
+            host.remove();
+          }
+        }, initialized);
+        assert.deepEqual(result, {calls: initialized ? ['start'] : [], wizard: !initialized, initialized: String(initialized)});
+      }
+    }
+
     const projectPage = await context.newPage();await projectPage.goto(origin + '/project.html');
     assert.equal(await projectPage.evaluate(() => SaslikI18n.get().language), 'cs');
     assert.equal(await projectPage.locator('#user').textContent(), 'Settings');

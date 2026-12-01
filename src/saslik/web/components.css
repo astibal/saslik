@@ -292,4 +292,10 @@
 .component-control footer{letter-spacing:normal;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding-top:14px}
 .component-control [data-message]{font-size:13px;line-height:1.5}
 .component-control button{flex-shrink:0}
+.component-control .lored-collection-status{grid-column:1/-1;display:grid;gap:16px}
+.lored-collection-status dl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
+.lored-collection-status dl div{display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--st-canvas,#0d1013)}
+.lored-collection-status dt{color:var(--muted);font-size:11px}
+.lored-collection-status dd{margin:0;font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
+.lored-collection-actions{display:flex;justify-content:flex-end;gap:8px}
 @media(max-width:720px){.component-row{grid-template-columns:1fr 70px}.component-row .component-actions{grid-column:1/-1}.component-control [data-fields]{grid-template-columns:1fr}.component-control footer{flex-wrap:wrap}}
